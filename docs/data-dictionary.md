@@ -23,8 +23,8 @@ Grain: one row per event. `event_id` should be unique (see the planted duplicate
 |---|---|---|---|---|---|
 | `event_id` | string (`string`) | no | Unique ID of the event. Deterministic for synthetic data. | `evt_000004211` | Synthetic: `evt_` + 9 digits |
 | `source` | string (`string`) | no | Which source produced the row. | `synthetic` | `synthetic`, `ga4` |
-| `event_timestamp` | timestamp UTC (`timestamp[us, tz=UTC]`) | no | When the event happened, in UTC, microsecond precision. | `2026-08-14 19:03:27.512000+00` | Inside the manifest's `start_date`…`end_date` |
-| `event_date` | date (`date32`) | no | UTC calendar date of `event_timestamp`. | `2026-08-14` | Always equals `event_timestamp`'s UTC date |
+| `event_timestamp` | timestamp UTC (`timestamp[us, tz=UTC]`) | no | When the event happened, in UTC, microsecond precision. | `2026-06-14 19:03:27.512000+00` | Inside the manifest's `start_date`…`end_date` |
+| `event_date` | date (`date32`) | no | UTC calendar date of `event_timestamp`. | `2026-06-14` | Always equals `event_timestamp`'s UTC date |
 | `event_name` | string (`string`) | no | What happened. | `add_to_cart` | `session_start`, `page_view`, `view_item`, `add_to_cart`, `begin_checkout`, `purchase` |
 | `user_id` | string (`string`) | no* | Pseudonymous user ID (GA4: `user_pseudo_id`). | `usr_000042` | Synthetic: `usr_` + 6 digits |
 | `session_id` | string (`string`) | no* | Session ID. A session is a unique `(user_id, session_id)` pair. | `ses_0000137` | Synthetic: `ses_` + 7 digits |
@@ -66,9 +66,10 @@ Which items each event type carries (synthetic):
 ## Deliberately invalid rows (synthetic data only)
 
 The generator breaks a small, fixed number of rows **on purpose**, so later quality checks
-have something real to find. Phase 1 keeps them in staging and only *warns* about them.
-Phase 3 handles them properly. `manifest.json` → `invalid_rows` records the real count per
-category, with the same descriptions as below.
+have something real to find. Staging keeps them and dbt only *warns* about them;
+`int_events_flagged` labels each one and `quality_summary` counts them against the manifest.
+`manifest.json` → `invalid_rows` records the real count per category, with the same
+descriptions as below.
 
 | Category | File | Rows | What was done | Phase 1 dbt test that sees it (warn) |
 |---|---|---|---|---|
@@ -90,3 +91,15 @@ Rules that make these rows "known":
 - The counts are fixed constants in `generate_synthetic.py` (`INVALID_ROWS`). With very small
   `--users`/`--sessions`, there may not be enough candidate rows. Then fewer are planted, and
   `manifest.json` records the real numbers.
+
+## Out-of-order sessions (synthetic data only, valid)
+
+The generator also plants **20 valid sessions whose funnel steps happen out of order**: in each
+one, `begin_checkout` was moved to 0.5 s *before* the session's first `add_to_cart`. These are
+**not** invalid rows. Every column is fine, they stay in the data, and their orders are real
+(13 of the 20 also have a purchase with the default seed).
+
+They exist to prove the strict funnel works: such a session reaches view and cart, but not
+checkout or purchase, because the checkout did not happen after the cart.
+`manifest.json` → `out_of_order_sessions` records `sessions` (20) and `with_purchase`.
+Normal synthetic sessions are always in funnel order, so these are the only out-of-order ones.

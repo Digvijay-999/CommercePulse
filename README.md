@@ -31,8 +31,8 @@ uv run poe           # list all tasks
 ```
 
 Extra words are passed on: `uv run poe generate --seed 1`, `uv run poe build --select fct_orders`.
-Generator options: `--seed` (default 20261124), `--users` (20000), `--sessions` (60000),
-`--days` (90), `--start-date` (2026-08-01), `--out` (data/raw/synthetic).
+Generator options: `--seed` (default 20261124), `--users` (20000), `--sessions` (120000),
+`--days` (180), `--start-date` (2026-05-01), `--out` (data/raw/synthetic).
 
 `COMMERCEPULSE_SOURCE` (`synthetic` or `ga4`, default `synthetic`) picks which source dbt builds.
 Each source has its own raw folder and its own DuckDB file. They never mix.

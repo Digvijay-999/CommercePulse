@@ -101,6 +101,13 @@ INVALID_ROWS = {
 }
 DUPLICATE_PURCHASES = 5  # how many of the duplicate_event_id rows copy purchase events
 
+# Valid sessions whose funnel steps happen out of order. NOT invalid rows: they stay in the data.
+OUT_OF_ORDER_SESSIONS = 20
+OUT_OF_ORDER_DESCRIPTION = (
+    "Valid sessions whose begin_checkout was moved to 0.5 s before their first add_to_cart, so the funnel "
+    "steps are out of order. Not invalid rows: they stay in the data and their orders are real. "
+    "'with_purchase' of them also have a purchase.")
+
 # Row layouts while generating. Prices and revenue are whole cents (ints) to avoid float rounding.
 # `source` and `event_date` are added when writing.
 EVENT_COLUMNS = ["event_id", "event_timestamp", "event_name", "user_id", "session_id", "device_category",
@@ -229,13 +236,37 @@ def make_events(rng, products, popularity, sessions, end_us):
     return events, items
 
 
-def plant_invalid_rows(rng, events, items):
+def plant_out_of_order_sessions(rng, events):
+    """Move begin_checkout to 0.5 s before the first add_to_cart in a few sessions that reached checkout.
+
+    The event before the first add_to_cart is a view_item at least 1 s earlier, so the moved checkout
+    stays after the views. Returns the manifest entry and the event_ids of the chosen sessions
+    (plant_invalid_rows leaves those alone, so these sessions have no other planted problem).
+    """
+    by_session = {}
+    for e in events:
+        by_session.setdefault(e[EV["session_id"]], []).append(e)
+    candidates = [s for s, evs in by_session.items() if any(e[EV["event_name"]] == "begin_checkout" for e in evs)]
+    chosen = np.sort(rng.choice(len(candidates), size=min(OUT_OF_ORDER_SESSIONS, len(candidates)), replace=False))
+    touched, with_purchase = set(), 0
+    for i in chosen:
+        evs = by_session[candidates[i]]
+        first_cart = min(e[EV["event_timestamp"]] for e in evs if e[EV["event_name"]] == "add_to_cart")
+        for e in evs:
+            if e[EV["event_name"]] == "begin_checkout":
+                e[EV["event_timestamp"]] = first_cart - 500_000
+            with_purchase += e[EV["event_name"]] == "purchase"
+            touched.add(e[EV["event_id"]])
+    return {"sessions": len(chosen), "with_purchase": with_purchase, "description": OUT_OF_ORDER_DESCRIPTION}, touched
+
+
+def plant_invalid_rows(rng, events, items, already_planted=()):
     """Break a few rows on purpose, in the documented ways (INVALID_ROWS). Returns what was planted.
 
     Each planted row has exactly one problem: rows already planted are never picked again.
     If the data is too small, fewer rows are planted. The manifest records the real counts.
     """
-    planted = set()  # event_ids already used for a planted problem
+    planted = set(already_planted)  # event_ids already used for a planted problem
 
     def pick(rows, n):
         chosen = rng.choice(len(rows), size=min(n, len(rows)), replace=False)
@@ -335,9 +366,10 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Generate deterministic synthetic e-commerce events.")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="random seed (default: %(default)s)")
     parser.add_argument("--users", type=int, default=20_000, help="number of users (default: %(default)s)")
-    parser.add_argument("--sessions", type=int, default=60_000, help="number of sessions (default: %(default)s)")
-    parser.add_argument("--days", type=int, default=90, help="length of the date range (default: %(default)s)")
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2026, 8, 1),
+    parser.add_argument("--sessions", type=int, default=120_000, help="number of sessions (default: %(default)s)")
+    parser.add_argument("--days", type=int, default=180, help="length of the date range (default: %(default)s)")
+    # Fixed start, so the default range (2026-05-01 .. 2026-10-27) is the same on every run and in the past.
+    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2026, 5, 1),
                         help="first day, YYYY-MM-DD (default: %(default)s)")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "raw" / SOURCE,
                         help="output folder (default: data/raw/synthetic)")
@@ -357,7 +389,8 @@ def main(argv=None):
     sessions = make_sessions(rng, args.users, args.sessions, args.start_date, args.days)
     end_us = to_us(args.start_date + timedelta(days=args.days))  # exclusive: midnight after the last day
     events, items = make_events(rng, products, popularity, sessions, end_us)
-    invalid_rows = plant_invalid_rows(rng, events, items)
+    out_of_order, out_of_order_events = plant_out_of_order_sessions(rng, events)
+    invalid_rows = plant_invalid_rows(rng, events, items, out_of_order_events)
 
     # Sort so the same data is always written in the same order (needed for byte-identical files).
     events.sort(key=lambda e: (e[EV["event_timestamp"]], e[EV["event_id"]]))
@@ -376,6 +409,7 @@ def main(argv=None):
         "parameters": {"users": args.users, "sessions": args.sessions, "days": args.days},
         "row_counts": row_counts,
         "invalid_rows": invalid_rows,
+        "out_of_order_sessions": out_of_order,
     }
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -383,6 +417,7 @@ def main(argv=None):
     for file, rows in row_counts.items():
         print(f"  {file}: {rows:,} rows")
     print("  planted invalid rows: " + ", ".join(f"{k}={v['rows']}" for k, v in invalid_rows.items()))
+    print(f"  out-of-order sessions (valid): {out_of_order['sessions']} ({out_of_order['with_purchase']} with a purchase)")
 
 
 if __name__ == "__main__":

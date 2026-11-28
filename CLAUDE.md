@@ -16,7 +16,7 @@ contract. Never invent or change the contract without asking.
 - Python 3.12 managed with uv (`uv add`, commit `uv.lock`). Run everything via `uv run`.
 - Generator: pure Python + NumPy, writes Parquet with PyArrow, default seed `20261124`.
   Same seed → byte-identical Parquet (no wall-clock time inside the data; rows sorted before writing).
-- Default size ~20k users, ~60k sessions, 90 days, all tunable via CLI args.
+- Default size ~20k users, ~120k sessions, 180 days (2026-05-01 to 2026-10-27), all tunable via CLI args.
 - `COMMERCEPULSE_SOURCE` = `synthetic` (default) or `ga4`.
   Raw data → `data/raw/<source>/`, warehouse → `data/warehouse/<source>.duckdb`.
   One DuckDB file per source. Sources never mix.

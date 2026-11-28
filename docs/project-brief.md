@@ -96,14 +96,17 @@ Written next to the Parquet files:
 - `generated_at` (or `imported_at`), the only field allowed to differ between identical runs
 - row counts per file
 - counts of deliberately invalid rows by category (synthetic only)
+- count of planted valid out-of-order sessions (synthetic only)
 
 ### 5.4 Synthetic data rules
 
-- Default seed `20261124`; ~20k users, ~60k sessions, 90 days; all tunable.
+- Default seed `20261124`; ~20k users, ~120k sessions, 180 days; all tunable.
 - Journeys follow view → cart → checkout → purchase with realistic drop-off at each step.
 - For a purchase, `purchase_revenue` = sum of that event's `item_revenue`.
 - Includes a small, known, documented set of invalid rows, e.g. missing `session_id`,
   negative price, unknown `event_name`, duplicate `event_id`, purchase without `transaction_id`.
+- Includes a small, known number of valid sessions whose funnel steps are out of order
+  (checkout before add-to-cart). They stay in the data; the manifest records their count.
 - Same seed → byte-identical Parquet files.
 
 ## 6. Metric definitions

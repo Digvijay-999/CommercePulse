@@ -26,6 +26,7 @@ EXPECTED_INVALID_ROWS = {
     "negative_price": 15,
 }
 EXPECTED_DUPLICATE_PURCHASES = 5
+EXPECTED_OUT_OF_ORDER_SESSIONS = 20  # valid sessions with checkout before add_to_cart
 # Column names, order and Parquet types from docs/data-dictionary.md.
 STRING, MONEY = "string", "decimal128(12, 2)"
 EXPECTED_SCHEMAS = {
@@ -199,3 +200,30 @@ def test_purchase_revenue_equals_sum_of_items(run, con):
     assert checked == distinct_ids > 0
     assert missing_txn_checked == EXPECTED_INVALID_ROWS["purchase_missing_transaction_id"]
     assert mismatches == 0
+
+
+def test_out_of_order_sessions_match_manifest(run, con):
+    """The planted out-of-order sessions (checkout before the first add_to_cart) are exactly the ones in the manifest.
+
+    Normal sessions are always in funnel order, so only the planted ones show up here.
+    """
+    sessions, with_purchase = con.sql(
+        """
+        with per_session as (
+            select
+                user_id, session_id,
+                min(event_timestamp) filter (where event_name = 'add_to_cart')    as first_cart,
+                min(event_timestamp) filter (where event_name = 'begin_checkout') as first_checkout,
+                bool_or(event_name = 'purchase')                                   as has_purchase
+            from ev
+            where session_id is not null
+            group by user_id, session_id
+        )
+        select count(*), count(*) filter (where has_purchase)
+        from per_session
+        where first_checkout < first_cart
+        """
+    ).fetchone()
+    planted = read_manifest(run)["out_of_order_sessions"]
+    assert sessions == planted["sessions"] == EXPECTED_OUT_OF_ORDER_SESSIONS
+    assert with_purchase == planted["with_purchase"]
