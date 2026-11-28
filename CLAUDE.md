@@ -21,7 +21,7 @@ contract. Never invent or change the contract without asking.
   Raw data → `data/raw/<source>/`, warehouse → `data/warehouse/<source>.duckdb`.
   One DuckDB file per source. Sources never mix.
 - Deliberately invalid synthetic rows are kept in staging. dbt tests that they would break use
-  `severity: warn` until Phase 3 handles them properly.
+  `severity: warn`; `quality_summary` counts them against the manifest (a wrong count fails the build).
 - Not yet: Docker, Makefile, API, frontend.
 
 ## Folder map
@@ -30,8 +30,11 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/bootstrap/generate_synthetic.py` | Synthetic data generator (writes Parquet + `manifest.json`) |
 | `data_pipeline/dbt/` | dbt project; `profiles.yml` lives here (not in `~/.dbt`) |
 | `data_pipeline/dbt/models/staging/` | `_sources.yml`, staging models + their tests |
-| `data_pipeline/dbt/models/intermediate/` | `int_events_flagged` (every raw row + `row_status`), `int_session_events` (kept rows) |
+| `data_pipeline/dbt/models/intermediate/` | `int_events_flagged` (every raw row + `row_status`), `int_session_events` (kept rows), `int_session_funnel` (strict funnel per session + its unit test) |
 | `data_pipeline/dbt/models/marts/core/` | `fct_sessions`, `fct_orders`, `fct_order_items` |
+| `data_pipeline/dbt/models/marts/` | `mart_*` tables the API reads; `_marts.yml` has grain, aggregation rules, cohort unit tests |
+| `data_pipeline/dbt/models/quality/` | `quality_summary` (one row per check: structural = error, tolerated = warn) |
+| `data_pipeline/dbt/seeds/` | `channel_mapping_simplified.csv` (source/medium → channel) |
 | `data_pipeline/dbt/models/_column_docs.md` | Shared column descriptions (`{% docs %}` blocks used via `doc()`) |
 | `data_pipeline/dbt/tests/` | Singular tests; `generic/` holds our own generic tests |
 | `data_pipeline/checks/reconcile.py` | Layer-by-layer reconciliation (manifest → raw → … → marts) |

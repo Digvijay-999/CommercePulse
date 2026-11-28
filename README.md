@@ -11,8 +11,9 @@ synthetic events (Python + NumPy) → Parquet + manifest.json → DuckDB + dbt m
 The full plan is in [docs/project-brief.md](docs/project-brief.md). Column meanings are in
 [docs/data-dictionary.md](docs/data-dictionary.md).
 
-**Status:** Phase 2 (core data modeling): session, order and order-item fact tables,
-metric definitions ([docs/metric-definitions.md](docs/metric-definitions.md)), reconciliation tests.
+**Status:** Phase 3 (quality checks and marts): tested marts for every business metric
+([docs/metric-definitions.md](docs/metric-definitions.md)), a `quality_summary` table that separates
+pipeline failures from tolerated source quirks, and layer-by-layer reconciliation (`uv run poe reconcile`).
 
 ## Run it
 
@@ -43,7 +44,7 @@ Each source has its own raw folder and its own DuckDB file. They never mix.
 | Folder | What's in it |
 |---|---|
 | `data_pipeline/bootstrap/` | Synthetic data generator |
-| `data_pipeline/dbt/` | dbt project (DuckDB): staging → intermediate → marts/core facts |
+| `data_pipeline/dbt/` | dbt project (DuckDB): staging → intermediate → facts → marts, quality_summary, seeds |
 | `data_pipeline/checks/` | `reconcile.py`: manifest -> raw -> staging -> intermediate -> facts -> marts |
 | `data_pipeline/scripts/` | Small helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, reconciliation) |

@@ -1,6 +1,6 @@
 # Metric definitions
 
-**metric_version: 1.0.0**
+**metric_version: 1.1.0**
 
 Every number CommercePulse shows is defined here: what it means in plain English, which table and
 grain it comes from, example SQL and the edge cases. The list follows
@@ -8,75 +8,107 @@ grain it comes from, example SQL and the edge cases. The list follows
 with every response.
 
 Versioning: **major** (2.0.0) when a definition changes existing numbers, **minor** (1.1.0) when a
-metric is added, **patch** (1.0.1) when only the wording changes.
+metric or rule is added, **patch** (1.0.1) when only the wording changes.
 
 ## The tables metrics come from
 
-All live in `data/warehouse/<source>.duckdb`, built by `uv run poe build`.
+All live in `data/warehouse/<source>.duckdb`, built by `uv run poe build`. The API reads the
+**marts**. The facts are what the marts are built from (and where distinct users are counted).
 
 | Table | Grain (one row per …) | Used for |
 |---|---|---|
-| `fct_sessions` | session = unique `(user_id, session_id)` pair | Sessions, Users, Session conversion rate, Channel performance |
-| `fct_orders` | order (`order_id`) | Orders, Revenue, AOV, Purchase cohorts, Channel performance |
-| `fct_order_items` | item in an order (`order_id`, `item_index`) | Product revenue |
-| `int_session_events` | kept event (deduplicated, usable session, known event name) | Funnel step rates |
+| `mart_daily_performance` | date × device × channel | Sessions, Orders, Revenue, AOV, Session conversion rate (overview + daily trend) |
+| `mart_channel_performance` | date × device × traffic source × traffic medium (+ channel) | Channel performance |
+| `mart_funnel` | session date × device × channel | Funnel step rates |
+| `mart_purchase_cohorts` | cohort month × month number × device × channel of the first order | Purchase cohorts |
+| `mart_product_performance` | order date × device × channel × product | Product revenue |
+| `fct_sessions` | session = unique `(user_id, session_id)` pair | **Users** (distinct counts), and the marts above |
+| `fct_orders` | order (`order_id`) | the marts above |
+| `fct_order_items` | item in an order (`order_id`, `item_index`) | `mart_product_performance` |
+| `quality_summary` | quality check | Data quality page |
 
 Rows that are not usable (duplicate copies, missing ids, unknown event names) never reach these
-tables. Each one is counted in `int_events_flagged.row_status`, so nothing disappears silently:
+tables. Each one is counted in `int_events_flagged.row_status` and in `quality_summary`, so
+nothing disappears silently.
 
-```sql
-select row_status, count(*) as event_rows
-from int_events_flagged
-group by row_status
-order by event_rows desc;
-```
+## How the API must aggregate (read this first)
+
+The API filters by date range, device, channel and (for products) category, so it almost always
+adds up **many** mart rows. Three rules keep the numbers right:
+
+1. **Counts and money are additive: sum them.** Sessions, converted sessions, orders, revenue,
+   reached-step counts, units and item revenue are all stored so that every session, order or item
+   sits in exactly one row. Summing over any filter counts each one exactly once.
+2. **Rates are never stored. Sum first, divide last.** Conversion = `sum(converted_sessions) /
+   sum(sessions)`, AOV = `sum(revenue) / sum(orders)`. Averaging daily rates gives a different,
+   wrong number: a quiet day with 1 order would count as much as a busy day with 100.
+3. **Distinct users are in no mart.** A user who visits on 3 days is in 3 daily rows. Adding the
+   rows would count them 3 times. The API always computes users with `count(distinct user_id)` on
+   `fct_sessions`, with the same filters (`session_date`, `device_category`, `channel`).
+
+| Column | In | How to aggregate |
+|---|---|---|
+| `sessions`, `converted_sessions` | daily, channel, funnel (`sessions` only) | sum |
+| `orders`, `revenue` | daily, channel | sum |
+| `reached_view` … `reached_purchase` | funnel | sum |
+| `cohort_users`, `repeat_buyers` | cohorts | sum over device and channel; **never** over `month_number` |
+| `units_sold`, `item_revenue` | products | sum (also over products and categories) |
+| users | none | `count(distinct user_id)` on `fct_sessions` |
+
+The category filter only applies to products: a session or an order has no single category.
 
 ## The one rule about revenue
 
 **Order revenue and item revenue are never added together.**
 
-- *Order revenue* is `fct_orders.purchase_revenue`: one value per order.
-- *Item revenue* is `fct_order_items.item_revenue`: one value per item.
+- *Order revenue* is `fct_orders.purchase_revenue` (one value per order), summed in the
+  `revenue` column of the daily and channel marts.
+- *Item revenue* is `fct_order_items.item_revenue` (one value per item), summed in
+  `mart_product_performance.item_revenue`.
 
 For every order they are equal (a dbt test checks it), so adding both would count the money twice.
 And never join `fct_order_items` to `fct_orders` and then sum `purchase_revenue`: an order with 3
-items appears 3 times after that join, so its revenue would be counted 3 times. Revenue totals come
-from `fct_orders`; per-product totals come from `fct_order_items`.
+items appears 3 times after that join, so its revenue would be counted 3 times. The test
+`assert_product_revenue_equals_order_revenue` *compares* the two totals; nothing adds them.
 
 ## Sessions
 
 **Definition:** the number of distinct valid `(user_id, session_id)` pairs.
 
-**Source:** `fct_sessions`, one row per session, so it's a plain row count.
+**Source:** `mart_daily_performance.sessions` (each session counted once, on the date it started).
 
 ```sql
-select count(*) as sessions
-from fct_sessions;
+select sum(sessions) as sessions
+from mart_daily_performance
+where report_date between '2026-06-01' and '2026-06-30' and device_category = 'mobile';
 ```
 
 **Edge cases**
 - Events without a `user_id` or `session_id` can't belong to a session. They are excluded and
-  counted as `missing_user_id` / `missing_session_id` in `int_events_flagged`. Their session still
+  counted as `missing_user_id` / `missing_session_id` in `quality_summary`. Their session still
   counts through its other events.
 - The same `session_id` under two different users counts as two sessions. A session is the *pair*.
-- A session that crosses midnight is counted once, on the date it started (`session_date`).
+- A session that crosses midnight is counted once, on the date it started (`session_date`). That's
+  why sessions can be summed across days.
 
 ## Users
 
 **Definition:** the number of distinct `user_id` values that have at least one valid session.
 
-**Source:** `fct_sessions` (one row per session, so a user with 3 sessions appears 3 times: use
-`distinct`).
+**Source:** `fct_sessions`, **always**. No mart has a users column (see the aggregation rules).
 
 ```sql
 select count(distinct user_id) as users
-from fct_sessions;
+from fct_sessions
+where session_date between '2026-06-01' and '2026-06-30' and channel = 'Email';
 ```
 
 **Edge cases**
 - Users are visitors, not customers. Use `count(distinct user_id) from fct_orders` for buyers.
 - A user whose only events were excluded (for example all without a session id) is not counted.
 - `user_id` is pseudonymous: one person on two devices can look like two users.
+- Users in June + users in July is more than users in June–July: someone who visited in both
+  months is one user. Always count distinct over the whole filter.
 
 ## Orders
 
@@ -84,144 +116,130 @@ from fct_sessions;
 purchase event without a `transaction_id` still is an order with real revenue, so it gets the
 documented fallback id `fallback_<event_id>` and `is_fallback_order_id = true`.
 
-**Source:** `fct_orders`, one row per order (`order_id` is tested unique and not null).
+**Source:** `mart_daily_performance.orders` (counted on the order date), built from `fct_orders`
+(one row per order, `order_id` tested unique and not null).
 
 ```sql
-select
-    count(*)                                          as orders,
-    count(*) filter (where is_fallback_order_id)      as orders_with_fallback_id
-from fct_orders;
+select sum(orders) as orders
+from mart_daily_performance;
 ```
 
 **Edge cases**
 - Duplicate purchase events (same `event_id` sent twice) are removed before orders are built, so
   they never create a second order.
 - If two *different* purchase events share one `transaction_id`, it is still one order: the first
-  event (by time) is kept and `purchase_event_count` shows how many there were.
-- A purchase event without a `session_id` is excluded (counted as `missing_session_id`), so every
-  order belongs to a session. The synthetic data has none.
+  event (by time) is kept and `fct_orders.purchase_event_count` shows how many there were.
+- A purchase event without a `session_id` is excluded, so every order belongs to a session. It is
+  counted (with its revenue) in `quality_summary` as `purchases_dropped_missing_session_id`. The
+  synthetic data has none.
+- Fallback-id orders are counted in `quality_summary` as `purchase_missing_transaction_id` (10).
 
 ## Revenue
 
 **Definition:** the sum of order-level `purchase_revenue`, one value per order.
 
-**Source:** `fct_orders`, one row per order.
+**Source:** `mart_daily_performance.revenue` (on the order date).
 
 ```sql
-select sum(purchase_revenue) as revenue
-from fct_orders;
+select sum(revenue) as revenue
+from mart_daily_performance;
 ```
 
 **Edge cases**
-- Never sum `item_revenue` together with `purchase_revenue` (see the rule above).
+- Never add item revenue to it (see the rule above).
 - Fallback-id orders are real orders: their revenue counts.
-- A purchase without a `user_id` or `session_id` is **not** in Revenue: it is excluded with the
-  other unusable events and only shows up as `missing_*` in `int_events_flagged`. The synthetic data
-  has none. Phase 3's quality report should show any such revenue explicitly.
+- A purchase without a `user_id` or `session_id` is **not** in Revenue. `quality_summary`
+  shows it with its revenue (`purchases_dropped_missing_session_id`, `revenue_affected`).
 - Revenue is in the event's `currency`. The synthetic data is all `USD`. Mixing currencies would
   need a conversion first, which we don't do (yet).
-- Filter by `order_date` (when the purchase happened), not by session date.
+- Filter by the order date (`report_date` in the mart), not by session date.
 
 ## Average order value (AOV)
 
 **Definition:** Revenue ÷ Orders.
 
-**Source:** `fct_orders`, one row per order.
+**Source:** `mart_daily_performance` (`revenue` and `orders`, summed first).
 
 ```sql
-select round(sum(purchase_revenue) / nullif(count(*), 0), 2) as average_order_value
-from fct_orders;
+select round(sum(revenue) / nullif(sum(orders), 0), 2) as average_order_value
+from mart_daily_performance;
 ```
 
 **Edge cases**
-- No orders in the filter → AOV is empty (null), not 0. `nullif(count(*), 0)` avoids dividing by zero.
-- Compute it from the totals (sum ÷ count) for the whole filter. Averaging daily AOVs gives a
-  different, wrong number.
+- No orders in the filter → AOV is empty (null), not 0. `nullif(..., 0)` avoids dividing by zero.
+- Sum first, divide last. Averaging daily AOVs gives a different, wrong number.
 
 ## Session conversion rate
 
 **Definition:** sessions with at least one purchase ÷ all sessions.
 
-**Source:** `fct_sessions`, one row per session (`has_purchase` flag).
+**Source:** `mart_daily_performance` (`converted_sessions` and `sessions`, summed first).
 
 ```sql
-select
-    count(*) filter (where has_purchase)                                   as converted_sessions,
-    count(*)                                                               as sessions,
-    round(count(*) filter (where has_purchase) / nullif(count(*), 0), 4)   as session_conversion_rate
-from fct_sessions;
+select round(sum(converted_sessions) / nullif(sum(sessions), 0), 4) as session_conversion_rate
+from mart_daily_performance;
 ```
 
 **Edge cases**
 - A session with two purchases counts once (it converted or it didn't).
-- `has_purchase` means "a purchase event happened in this session". It does not check the funnel
-  order. That's what funnel step rates are for.
-- Daily rates use `session_date`. A session that starts at 23:59 and buys at 00:01 counts on the
-  first day, while the order counts on the second.
+- "Converted" means "a purchase event happened in this session". It does not check the funnel
+  order. That's what funnel step rates are for, so the funnel's purchase step can be lower (see
+  the next section).
+- Both columns use the session's date. A session that starts at 23:59 and buys at 00:01 converts
+  on the first day, while its order counts on the second.
 
 ## Funnel step rates
 
 **Definition:** the share of sessions reaching each step **in strict timestamp order** within the
-same session: `view_item` → `add_to_cart` → `begin_checkout` → `purchase`. A step only counts if it
-happens strictly *after* the previous step was reached.
+same session: `view_item` → `add_to_cart` → `begin_checkout` → `purchase`. A step counts only if it
+happens strictly *after* the time the previous step was reached. Equal timestamps do not count.
 
-**Source:** `int_session_events` (one row per kept event) for the timestamps, `fct_sessions` for
-the session count. Phase 3 turns this into its own funnel table. The simple `reached_*` flags in
-`fct_sessions` do **not** check the order.
+**Source:** `mart_funnel` (one row per session date × device × channel). The rule lives in one
+place, `int_session_funnel` (one row per session), and is pinned by the dbt unit test
+`funnel_counts_steps_only_in_strict_time_order`.
 
 ```sql
--- Each step looks for the first matching event AFTER the previous step's time.
-with viewed as (
-    select user_id, session_id, min(event_timestamp) as reached_at
-    from int_session_events
-    where event_name = 'view_item'
-    group by user_id, session_id
-),
+select
+    sum(sessions)                                                  as sessions,
+    round(sum(reached_view)     / nullif(sum(sessions), 0), 4)     as view_rate,
+    round(sum(reached_cart)     / nullif(sum(sessions), 0), 4)     as cart_rate,
+    round(sum(reached_checkout) / nullif(sum(sessions), 0), 4)     as checkout_rate,
+    round(sum(reached_purchase) / nullif(sum(sessions), 0), 4)     as purchase_rate,
+    -- step to step: of the sessions that reached the previous step, how many reached this one
+    round(sum(reached_cart)     / nullif(sum(reached_view), 0), 4)     as view_to_cart,
+    round(sum(reached_checkout) / nullif(sum(reached_cart), 0), 4)     as cart_to_checkout,
+    round(sum(reached_purchase) / nullif(sum(reached_checkout), 0), 4) as checkout_to_purchase
+from mart_funnel;
+```
+
+How a step is found (from `int_session_funnel.sql`): each step looks for the first matching event
+*after* the previous step's time.
+
+```sql
 carted as (
-    select e.user_id, e.session_id, min(e.event_timestamp) as reached_at
+    select e.user_id, e.session_id, min(e.event_timestamp) as cart_at
     from int_session_events as e
     inner join viewed as prev using (user_id, session_id)
-    where e.event_name = 'add_to_cart' and e.event_timestamp > prev.reached_at
-    group by e.user_id, e.session_id
-),
-checked_out as (
-    select e.user_id, e.session_id, min(e.event_timestamp) as reached_at
-    from int_session_events as e
-    inner join carted as prev using (user_id, session_id)
-    where e.event_name = 'begin_checkout' and e.event_timestamp > prev.reached_at
-    group by e.user_id, e.session_id
-),
-purchased as (
-    select e.user_id, e.session_id, min(e.event_timestamp) as reached_at
-    from int_session_events as e
-    inner join checked_out as prev using (user_id, session_id)
-    where e.event_name = 'purchase' and e.event_timestamp > prev.reached_at
+    where e.event_name = 'add_to_cart' and e.event_timestamp > prev.view_at
     group by e.user_id, e.session_id
 )
-select
-    count(*)                                         as sessions,
-    count(viewed.reached_at)                         as reached_view,
-    count(carted.reached_at)                         as reached_cart,
-    count(checked_out.reached_at)                    as reached_checkout,
-    count(purchased.reached_at)                      as reached_purchase,
-    round(count(viewed.reached_at) / count(*), 4)        as view_rate,
-    round(count(carted.reached_at) / count(*), 4)        as cart_rate,
-    round(count(checked_out.reached_at) / count(*), 4)   as checkout_rate,
-    round(count(purchased.reached_at) / count(*), 4)     as purchase_rate
-from fct_sessions as s
-left join viewed      using (user_id, session_id)
-left join carted      using (user_id, session_id)
-left join checked_out using (user_id, session_id)
-left join purchased   using (user_id, session_id);
 ```
 
 **Edge cases**
-- A session with `begin_checkout` *before* `add_to_cart` does not advance past the cart step.
+- view → checkout → cart reaches view **and cart**, but not checkout or purchase: the cart is after
+  the view, so it counts, but no checkout happens after the cart.
+- checkout → cart → view reaches view only.
 - Two events with exactly the same timestamp are not "in order": the later step must be strictly
   later.
-- Rates are shares of **all** sessions. For step-to-step conversion, divide a step by the step
-  before it (for example `reached_cart / reached_view`).
-- Each step is reached at most once per session, however many times the event repeats.
+- Each step is reached at most once per session, however many times the event repeats. An event
+  *before* the previous step is ignored, a later one of the same kind can still count.
+- **The purchase step can be lower than converted sessions and orders. That is correct.** A
+  session whose steps happened out of order still has a real purchase, so it is a converted session
+  and its order and revenue count. But it does not complete the strict funnel. The synthetic data
+  plants 20 such sessions (13 with a purchase), so `sum(reached_purchase)` is 13 below
+  `sum(converted_sessions)`. `quality_summary` shows the gap as the tolerated check
+  `funnel_purchase_gap` (with the revenue of those orders), and `out_of_order_sessions` counts the
+  20 sessions.
 
 ## Purchase cohorts
 
@@ -230,62 +248,34 @@ left join purchased   using (user_id, session_id);
 that isn't fully inside the data yet is **flagged as incomplete and gets no rate**. It is never
 shown as 0%.
 
-**Source:** `fct_orders` (one row per order) for buyers and order dates; the last event date in
-`int_session_events` marks the end of the data.
+**Source:** `mart_purchase_cohorts` (one row per cohort month × month number × device × channel of
+the buyer's first order). Pinned by the dbt unit tests `cohorts_incomplete_months_are_null_not_zero`
+and `cohorts_month_ending_on_last_data_day_is_complete`.
 
 ```sql
-with first_purchase as (
-    select user_id, cast(date_trunc('month', min(order_date)) as date) as cohort_month
-    from fct_orders
-    group by user_id
-),
-purchase_months as (
-    -- distinct: a user with 2 orders in one month counts once for that month
-    select distinct
-        o.user_id,
-        f.cohort_month,
-        datediff('month', f.cohort_month, date_trunc('month', o.order_date)) as month_number
-    from fct_orders as o
-    inner join first_purchase as f using (user_id)
-),
-grid as (
-    -- every cohort x month 1..3, so months with no repeat buyers still appear
-    select f.cohort_month, m.month_number, count(*) as cohort_users
-    from first_purchase as f
-    cross join range(1, 4) as m(month_number)
-    group by f.cohort_month, m.month_number
-),
-cells as (
-    select
-        g.cohort_month,
-        g.month_number,
-        g.cohort_users,
-        count(p.user_id) as repeat_buyers,
-        -- complete only if the LAST day of that month is inside the data
-        (g.cohort_month + to_months(g.month_number + 1) - interval 1 day)
-            <= (select max(event_date) from int_session_events) as is_complete
-    from grid as g
-    left join purchase_months as p
-        on p.cohort_month = g.cohort_month and p.month_number = g.month_number
-    group by g.cohort_month, g.month_number, g.cohort_users
-)
 select
     cohort_month,
     month_number,
-    cohort_users,
-    is_complete,
-    case when is_complete then repeat_buyers end                            as repeat_buyers,
-    case when is_complete then round(repeat_buyers / cohort_users, 4) end   as repeat_rate
-from cells
+    sum(cohort_users)                                                   as cohort_users,
+    bool_and(is_complete)                                               as is_complete,
+    sum(repeat_buyers)                                                  as repeat_buyers,   -- null when incomplete
+    round(sum(repeat_buyers) / nullif(sum(cohort_users), 0), 4)         as repeat_rate      -- null when incomplete
+from mart_purchase_cohorts
+group by cohort_month, month_number
 order by cohort_month, month_number;
 ```
 
 **Edge cases**
-- The synthetic data covers 2026-08-01 to 2026-10-29, so **October is incomplete** (30 and 31 are
-  missing). Only August's month 1 (September) is complete. Every other cell is flagged.
+- A cell is complete only if the **last day** of that month is inside the data (the data's last
+  event date). The synthetic data covers 2026-05-01 to 2026-10-27, so **October is incomplete**.
+  Every cohort (May–October) gets months 1–5. 10 cells are complete: May 1–4, June 1–3, July 1–2,
+  August 1. All others are flagged.
+- `repeat_buyers` is null in incomplete cells, so `sum()` and the rate are null too: never 0%.
 - Month 0 (the first-purchase month itself) is left out: everyone in a cohort bought in month 0.
-- The data's end date is the last event date, a stand-in for the manifest's `end_date`. If the
-  last day had no events at all, months would be flagged slightly too early (safe direction).
+- Device and channel are those of the buyer's **first** order, so each buyer is in exactly one
+  group and the groups can be summed. They don't follow later orders.
+- `cohort_users` repeats on every `month_number` row of a group: sum it within one month number,
+  never across month numbers.
 - A first order before the data starts can't be seen, so "first purchase" means first one
   *in the data*.
 
@@ -293,16 +283,16 @@ order by cohort_month, month_number;
 
 **Definition:** the sum of `item_revenue` on purchase events, per product or per category.
 
-**Source:** `fct_order_items`, one row per item in an order (only items of real, deduplicated
-orders are in it).
+**Source:** `mart_product_performance` (one row per order date × device × channel × product),
+built from `fct_order_items` only (items of real, deduplicated orders).
 
 ```sql
--- Per category (swap item_category for item_id, item_name to get one row per product)
+-- Per category (group by item_id, item_name instead to get one row per product)
 select
     item_category,
-    sum(quantity)      as units_sold,
+    sum(units_sold)    as units_sold,
     sum(item_revenue)  as product_revenue
-from fct_order_items
+from mart_product_performance
 group by item_category
 order by product_revenue desc;
 ```
@@ -310,73 +300,55 @@ order by product_revenue desc;
 **Edge cases**
 - Only purchase items count. Items on `view_item`, `add_to_cart` and `begin_checkout` events are
   never in `fct_order_items`, which also keeps out the 15 planted negative prices (all on
-  `view_item` items).
-- Product revenue summed over all products equals total order revenue. That's a check, not
-  something to add together.
+  `view_item` items; `quality_summary`: `negative_price`).
+- Product revenue summed over all products equals total order revenue. That's a check
+  (`assert_product_revenue_equals_order_revenue`, `reconcile.py`), not something to add together.
 - `item_name` can change over time for the same `item_id`. Group by `item_id` for exact totals.
 
 ## Channel performance
 
 **Definition:** sessions, orders, revenue and session conversion rate per channel. A session's
 channel comes from its traffic source and medium (taken from the session's first event), using the
-simplified mapping below. An order belongs to the channel of the session it happened in.
+**simplified** mapping below. An order belongs to the channel of the session it happened in.
 
-**Source:** `fct_sessions` (one row per session) + `fct_orders` (one row per order), joined on
-`(user_id, session_id)` *after* orders are summed per session, so the join can't multiply rows.
+**Source:** `mart_channel_performance` (one row per date × device × source × medium, with its
+channel). The mapping is the dbt seed `data_pipeline/dbt/seeds/channel_mapping_simplified.csv`,
+applied in `fct_sessions.channel`.
 
-**Simplified channel mapping** (first matching rule wins):
+**Simplified channel mapping** (an empty source in the seed means "any source"):
 
-| Rule | Channel |
-|---|---|
-| source `(direct)` and medium `(none)` | Direct |
-| medium `organic` | Organic Search |
-| medium `cpc` and source `google` or `bing` | Paid Search |
-| medium `cpc` and source `facebook` or `instagram` | Paid Social |
-| medium `email` | Email |
-| medium `referral` | Referral |
-| anything else, including a missing source or medium | Other |
+| Source | Medium | Channel |
+|---|---|---|
+| `(direct)` | `(none)` | Direct |
+| any | `organic` | Organic Search |
+| `google` or `bing` | `cpc` | Paid Search |
+| `facebook` or `instagram` | `cpc` | Paid Social |
+| any | `email` | Email |
+| any | `referral` | Referral |
+| anything else, including a missing source or medium | | Other |
 
 ```sql
-with sessions as (
-    select
-        *,
-        case
-            when traffic_source = '(direct)' and traffic_medium = '(none)'            then 'Direct'
-            when traffic_medium = 'organic'                                           then 'Organic Search'
-            when traffic_medium = 'cpc' and traffic_source in ('google', 'bing')      then 'Paid Search'
-            when traffic_medium = 'cpc' and traffic_source in ('facebook', 'instagram') then 'Paid Social'
-            when traffic_medium = 'email'                                             then 'Email'
-            when traffic_medium = 'referral'                                          then 'Referral'
-            else 'Other'
-        end as channel
-    from fct_sessions
-),
-session_orders as (
-    -- one row per session that has orders
-    select user_id, session_id, count(*) as orders, sum(purchase_revenue) as revenue
-    from fct_orders
-    group by user_id, session_id
-)
 select
-    s.channel,
-    count(*)                                                           as sessions,
-    coalesce(sum(o.orders), 0)                                         as orders,
-    coalesce(sum(o.revenue), 0)                                        as revenue,
-    round(count(*) filter (where s.has_purchase) / count(*), 4)        as session_conversion_rate
-from sessions as s
-left join session_orders as o using (user_id, session_id)
-group by s.channel
+    channel,
+    sum(sessions)                                                     as sessions,
+    sum(orders)                                                       as orders,
+    sum(revenue)                                                      as revenue,
+    round(sum(converted_sessions) / nullif(sum(sessions), 0), 4)      as session_conversion_rate
+from mart_channel_performance
+group by channel
 order by revenue desc;
 ```
 
 **Edge cases**
 - The mapping is deliberately simple (no GA4 default channel grouping). Change it here first, then
-  bump `metric_version`.
+  in the seed, then bump `metric_version`.
 - Group by `traffic_source, traffic_medium` instead of `channel` to see the raw breakdown.
 - Last-click within the session only: an order is never credited to an earlier visit's channel.
+- Sessions count on the session date, orders and revenue on the order date (same as the daily mart).
 
 ## Changelog
 
 | metric_version | Date | Change |
 |---|---|---|
+| 1.1.0 | 2026-11-29 | Metrics now come from tested marts. Added the aggregation rules (sum counts, divide after summing, users only via `count(distinct user_id)` on `fct_sessions`). Cohorts can be split by the first order's device and channel. Documented the funnel purchase gap. No definition changes existing numbers. Synthetic date range is now 2026-05-01 to 2026-10-27. |
 | 1.0.0 | 2026-11-28 | First version: all metrics from project-brief.md section 6. |
