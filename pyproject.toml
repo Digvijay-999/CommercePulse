@@ -21,6 +21,11 @@ testpaths = ["data_pipeline/tests"]
 
 # Short commands: `uv run poe <task>` (list them all with `uv run poe`).
 # Tasks always run from the repo root. Extra words are passed on, e.g. `uv run poe build --select fct_orders`.
+[tool.poe]
+# Hide poe's "Poe => <command>" line. Poe writes it to stderr, which PowerShell can show as a red
+# NativeCommandError even when everything works. Warnings and errors still show; add -v to see it again.
+verbosity = -1
+
 [tool.poe.tasks]
 generate = { cmd = "python data_pipeline/bootstrap/generate_synthetic.py", help = "Write synthetic raw data to data/raw/synthetic/" }
 build = { cmd = "dbt build --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Build and test all dbt models" }

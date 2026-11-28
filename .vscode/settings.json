@@ -1,0 +1,7 @@
+{
+  // Python from the project's uv environment (.venv), so the extension uses our locked dbt-duckdb.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  // Power User for dbt: use dbt Core from that Python, and our in-repo profiles.yml (not ~/.dbt).
+  "dbt.dbtIntegration": "core",
+  "dbt.profilesDirOverride": "${workspaceFolder}/data_pipeline/dbt"
+}

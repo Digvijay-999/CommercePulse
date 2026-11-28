@@ -8,7 +8,9 @@ sources:
     config:
       meta:
         # dbt-duckdb reads the Parquet file directly. It replaces {name} with the table name below.
-        external_location: "data/raw/{{ env_var('COMMERCEPULSE_SOURCE', 'synthetic') }}/{name}.parquet"
+        # flags.PROFILES_DIR is data_pipeline/dbt (where profiles.yml lives); ../.. is the repo root,
+        # so the path works no matter which folder dbt was started from.
+        external_location: "{{ flags.PROFILES_DIR }}/../../data/raw/{{ env_var('COMMERCEPULSE_SOURCE', 'synthetic') }}/{name}.parquet"
     tables:
       - name: raw_events
         description: "Grain: one row per event."
@@ -21,4 +23,4 @@ sources:
           manifest has no planted rows). quality_summary uses it for expected counts.
         config:
           meta:
-            external_location: "read_text('data/raw/{{ env_var('COMMERCEPULSE_SOURCE', 'synthetic') }}/manifest.json')"
+            external_location: "read_text('{{ flags.PROFILES_DIR }}/../../data/raw/{{ env_var('COMMERCEPULSE_SOURCE', 'synthetic') }}/manifest.json')"

@@ -39,6 +39,11 @@ Generator options: `--seed` (default 20261124), `--users` (20000), `--sessions` 
 `COMMERCEPULSE_SOURCE` (`synthetic` or `ga4`, default `synthetic`) picks which source dbt builds.
 Each source has its own raw folder and its own DuckDB file. They never mix.
 
+Plain `dbt` works from the repo root (`uv run dbt test --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt`)
+or from `data_pipeline/dbt` (`uv run dbt test`): the paths in `profiles.yml` and `_sources.yml` start from
+the folder that holds `profiles.yml`, not from the folder you are in. `.vscode/settings.json` points the
+Power User for dbt extension at the `.venv` Python and that `profiles.yml`.
+
 ## Layout
 
 | Folder | What's in it |

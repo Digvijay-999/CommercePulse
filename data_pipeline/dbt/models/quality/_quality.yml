@@ -32,6 +32,8 @@ models:
         data_tests:
           # Error severity: any 'fail' stops the build.
           - accepted_values:
+              # A readable name instead of dbt's auto name (which tools shorten to a hash like 57154e9257).
+              name: quality_summary_status_is_pass_or_warn
               arguments:
                 values: ["pass", "warn"]
       - name: description

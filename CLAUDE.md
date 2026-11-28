@@ -54,8 +54,9 @@ uv run poe test      # pytest (generator + reconciliation; needs a built warehou
 uv run poe docs      # dbt docs generate --static -> data_pipeline/dbt/target/static_index.html
 uv run poe peek      # raw event counts by event_name
 ```
-poe always runs tasks from the repo root. That matters: the paths in `profiles.yml` and
-`_sources.yml` are relative to it, so plain `dbt` commands must also run from the repo root.
+poe always runs tasks from the repo root. Plain `dbt` also works from `data_pipeline/dbt` (that's how the
+VS Code extension runs it): `profiles.yml` and `_sources.yml` build their paths from `flags.PROFILES_DIR`
+(the folder holding `profiles.yml`) + `../..`, so they never depend on the current folder.
 
 ## Do not upgrade without checking
 - **`dbt-duckdb==1.11.1` + `duckdb==1.5.5`** (pinned in `pyproject.toml`, locked in `uv.lock`).
