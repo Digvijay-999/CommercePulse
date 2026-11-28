@@ -3,13 +3,20 @@ version: 2
 # Tests on the staging models. Most are errors: they should never fail.
 # The ones marked `severity: warn` WILL find rows: the generator plants a known set of invalid
 # rows on purpose (docs/data-dictionary.md, manifest.json -> invalid_rows). They warn instead of
-# failing the build so Phase 1 stays green. Phase 3 handles those rows properly.
+# failing the build so the build stays green. Phase 3 handles those rows properly.
+# Column descriptions shared with other models live in ../_column_docs.md.
 
 models:
   - name: stg_events
-    description: "Grain: one row per raw event row (deliberately invalid rows kept). Casts and light cleanup only."
+    description: >
+      One row per raw event row: exactly as many rows as raw_events. Only casts and light cleanup
+      (trim, lower-case event_name and device_category, empty text becomes null). No business logic.
+      Nulls: kept as they are; the contract-required session_id and purchase transaction_id are only
+      warned about here. Duplicates: kept on purpose (the 25 planted copies share an event_id);
+      int_events_flagged removes them.
     columns:
       - name: event_id
+        description: "{{ doc('event_id') }}"
         data_tests:
           - not_null
           # warn: 25 planted duplicate event rows (invalid_rows.duplicate_event_id, 5 of them purchases).
@@ -17,6 +24,7 @@ models:
               config:
                 severity: warn
       - name: source
+        description: "{{ doc('source') }}"
         data_tests:
           - not_null
           # Only the active source is allowed, so sources never mix in one warehouse.
@@ -24,10 +32,13 @@ models:
               arguments:
                 values: ["{{ env_var('COMMERCEPULSE_SOURCE', 'synthetic') }}"]
       - name: event_timestamp
+        description: "{{ doc('event_timestamp') }}"
         data_tests: [not_null]
       - name: event_date
+        description: "{{ doc('event_date') }}"
         data_tests: [not_null]
       - name: event_name
+        description: "{{ doc('event_name') }}"
         data_tests:
           - not_null
           # warn: 30 planted 'add_to_wishlist' events (invalid_rows.unknown_event_name).
@@ -38,45 +49,71 @@ models:
               config:
                 severity: warn
       - name: user_id
+        description: "{{ doc('user_id') }}"
         data_tests: [not_null]
       - name: session_id
+        description: "{{ doc('session_id') }}"
         data_tests:
           # warn: 20 planted page_view events without a session_id (invalid_rows.missing_session_id).
           - not_null:
               config:
                 severity: warn
       - name: device_category
+        description: "{{ doc('device_category') }}"
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: ["desktop", "mobile", "tablet"]
+      - name: country
+        description: "{{ doc('country') }}"
+      - name: traffic_source
+        description: "{{ doc('traffic_source') }}"
+      - name: traffic_medium
+        description: "{{ doc('traffic_medium') }}"
+      - name: traffic_campaign
+        description: "{{ doc('traffic_campaign') }}"
       - name: transaction_id
-        description: "Required on purchase events only, so the test only looks at purchases."
+        description: "{{ doc('transaction_id') }} Required on purchase events only, so the test only looks at purchases."
         data_tests:
           # warn: 10 planted purchases without a transaction_id (invalid_rows.purchase_missing_transaction_id).
           - not_null:
               config:
                 where: "event_name = 'purchase'"
                 severity: warn
+      - name: purchase_revenue
+        description: "{{ doc('purchase_revenue') }}"
+      - name: currency
+        description: "{{ doc('currency') }}"
 
   - name: stg_event_items
-    description: "Grain: one row per item inside an event; (event_id, item_index) is unique. Casts and light cleanup only."
-    # The 15 planted negative prices (invalid_rows.negative_price) are not tested yet: Phase 3 adds range checks.
+    description: >
+      One row per item inside an event; (event_id, item_index) is unique. Only casts and trimming.
+      No business logic. Nulls: none expected (every column is tested not_null). Duplicates: none;
+      the generator duplicates event rows but never their items. The 15 planted negative prices (on
+      view_item items only) are kept; Phase 3 adds range checks.
     columns:
       - name: event_id
+        description: "The event this item belongs to. Links to stg_events.event_id."
         data_tests: [not_null]
       - name: item_index
+        description: "{{ doc('item_index') }}"
         data_tests: [not_null]
       - name: item_id
+        description: "{{ doc('item_id') }}"
         data_tests: [not_null]
       - name: item_name
+        description: "{{ doc('item_name') }}"
         data_tests: [not_null]
       - name: item_category
+        description: "{{ doc('item_category') }}"
         data_tests: [not_null]
       - name: price
+        description: "{{ doc('price') }}"
         data_tests: [not_null]
       - name: quantity
+        description: "{{ doc('quantity') }}"
         data_tests: [not_null]
       - name: item_revenue
+        description: "{{ doc('item_revenue') }}"
         data_tests: [not_null]

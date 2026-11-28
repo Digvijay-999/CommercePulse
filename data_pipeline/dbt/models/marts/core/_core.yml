@@ -1,0 +1,111 @@
+version: 2
+
+# The core fact tables. Metric definitions built on them: docs/metric-definitions.md.
+# Column descriptions shared with other models live in ../../_column_docs.md.
+
+models:
+  - name: fct_sessions
+    description: >
+      One row per session = one (user_id, session_id) pair, built from int_session_events (kept
+      events only). Duplicates: impossible, the rows are grouped by the pair. Nulls: user_id and
+      session_id are never null; country and the traffic columns are null when the session's first
+      event had none (traffic_campaign usually is). The reached_* and has_purchase flags only say an
+      event happened in the session; the strictly ordered funnel comes in Phase 3.
+    columns:
+      - name: user_id
+        description: "{{ doc('user_id') }}"
+      - name: session_id
+        description: "{{ doc('session_id') }}"
+      - name: session_start_at
+        description: "UTC timestamp of the session's first kept event."
+      - name: session_end_at
+        description: "UTC timestamp of the session's last kept event."
+      - name: session_date
+        description: "UTC date of the session's first event. Daily session metrics use this date."
+      - name: device_category
+        description: "Device of the session's first event: desktop, mobile or tablet."
+      - name: country
+        description: "Country of the session's first event. Can be null."
+      - name: traffic_source
+        description: "Traffic source of the session's first event, e.g. google. Can be null."
+      - name: traffic_medium
+        description: "Traffic medium of the session's first event, e.g. cpc. Can be null."
+      - name: traffic_campaign
+        description: "Campaign of the session's first event. Null when there was no campaign."
+      - name: event_count
+        description: "Number of kept events in the session."
+      - name: page_view_count
+        description: "Number of page_view events in the session."
+      - name: view_item_count
+        description: "Number of view_item events in the session."
+      - name: add_to_cart_count
+        description: "Number of add_to_cart events in the session."
+      - name: begin_checkout_count
+        description: "Number of begin_checkout events in the session."
+      - name: purchase_count
+        description: "Number of purchase events in the session."
+      - name: reached_view
+        description: "True if the session has at least one view_item event (order of events not checked)."
+      - name: reached_cart
+        description: "True if the session has at least one add_to_cart event (order of events not checked)."
+      - name: reached_checkout
+        description: "True if the session has at least one begin_checkout event (order of events not checked)."
+      - name: has_purchase
+        description: "True if the session has at least one purchase event. Used for session conversion rate."
+
+  - name: fct_orders
+    description: >
+      One row per order, built from the purchase events in int_session_events. Duplicates: duplicate
+      purchase event rows are removed upstream, so they never create extra orders; if several
+      purchase events share one transaction_id, only the first is kept (purchase_event_count shows how
+      many there were). Nulls: a purchase without a transaction_id gets order_id = 'fallback_' +
+      its event_id and is_fallback_order_id = true; its transaction_id stays null. Revenue totals
+      come from this table (one purchase_revenue per order).
+    columns:
+      - name: order_id
+        description: "Primary key. The transaction_id, or 'fallback_' + purchase_event_id when the purchase has no transaction_id."
+      - name: is_fallback_order_id
+        description: "True when order_id is a fallback because the purchase event had no transaction_id."
+      - name: transaction_id
+        description: "Order ID from the source. Null only for fallback orders."
+      - name: purchase_event_id
+        description: "event_id of the purchase event this order comes from. Its items are in stg_event_items."
+      - name: user_id
+        description: "{{ doc('user_id') }} Together with session_id, links the order to its row in fct_sessions."
+      - name: session_id
+        description: "{{ doc('session_id') }}"
+      - name: ordered_at
+        description: "UTC timestamp of the purchase event."
+      - name: order_date
+        description: "UTC date of the purchase. Daily order and revenue metrics use this date."
+      - name: purchase_revenue
+        description: "{{ doc('purchase_revenue') }}"
+      - name: currency
+        description: "{{ doc('currency') }}"
+      - name: purchase_event_count
+        description: "How many purchase events carried this order_id. 1 unless the source sent the same transaction twice."
+
+  - name: fct_order_items
+    description: >
+      One row per item in an order: (order_id, item_index). Items come from the single purchase event
+      fct_orders kept for each order. Duplicates: none; one purchase event per order and unique item
+      keys mean the join can't multiply rows. Nulls: none expected. Every row links to fct_orders, and
+      per order the item_revenue adds up to the order's purchase_revenue. Product revenue comes from
+      this table.
+    columns:
+      - name: order_id
+        description: "The order this item belongs to. Links to fct_orders.order_id."
+      - name: item_index
+        description: "{{ doc('item_index') }}"
+      - name: item_id
+        description: "{{ doc('item_id') }}"
+      - name: item_name
+        description: "{{ doc('item_name') }}"
+      - name: item_category
+        description: "{{ doc('item_category') }}"
+      - name: price
+        description: "{{ doc('price') }}"
+      - name: quantity
+        description: "{{ doc('quantity') }}"
+      - name: item_revenue
+        description: "{{ doc('item_revenue') }}"

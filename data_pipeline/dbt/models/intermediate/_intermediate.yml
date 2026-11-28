@@ -1,9 +1,53 @@
 version: 2
 
+# Column descriptions shared with other models live in ../_column_docs.md.
+
 models:
   - name: int_events_flagged
+    description: >
+      One row per raw event row (same row count as stg_events), plus copy_number and row_status.
+      Nothing is removed here: every raw row is accounted for as 'kept' or excluded with one reason.
+      Duplicates: the 2nd, 3rd… copy of an event_id (found with ROW_NUMBER) gets 'duplicate_event_id'.
+      Nulls: a missing user_id or session_id gets 'missing_user_id' / 'missing_session_id'; an
+      unknown or null event_name gets 'unknown_event_name'. The first matching reason wins, so every
+      row has exactly one status. Reason names match manifest.json -> invalid_rows.
     columns:
+      - name: event_id
+        description: "{{ doc('event_id') }}"
+      - name: source
+        description: "{{ doc('source') }}"
+      - name: event_timestamp
+        description: "{{ doc('event_timestamp') }}"
+      - name: event_date
+        description: "{{ doc('event_date') }}"
+      - name: event_name
+        description: "{{ doc('event_name') }}"
+      - name: user_id
+        description: "{{ doc('user_id') }}"
+      - name: session_id
+        description: "{{ doc('session_id') }}"
+      - name: device_category
+        description: "{{ doc('device_category') }}"
+      - name: country
+        description: "{{ doc('country') }}"
+      - name: traffic_source
+        description: "{{ doc('traffic_source') }}"
+      - name: traffic_medium
+        description: "{{ doc('traffic_medium') }}"
+      - name: traffic_campaign
+        description: "{{ doc('traffic_campaign') }}"
+      - name: transaction_id
+        description: "{{ doc('transaction_id') }}"
+      - name: purchase_revenue
+        description: "{{ doc('purchase_revenue') }}"
+      - name: currency
+        description: "{{ doc('currency') }}"
+      - name: copy_number
+        description: "1 for the first copy of an event_id, 2, 3… for repeated copies (ROW_NUMBER over event_id, ordered by event_timestamp)."
       - name: row_status
+        description: >
+          'kept', or why the row is excluded downstream: 'duplicate_event_id', 'missing_user_id',
+          'missing_session_id' or 'unknown_event_name'. Never null.
         data_tests:
           - not_null
           - accepted_values:
@@ -11,3 +55,40 @@ models:
                 values: ["kept", "duplicate_event_id", "missing_user_id", "missing_session_id", "unknown_event_name"]
 
   - name: int_session_events
+    description: >
+      One row per kept event: the int_events_flagged rows with row_status = 'kept'. Every fact table
+      is built from this clean set. Duplicates: removed, one copy per event_id. Nulls: user_id and
+      session_id are never null and event_name is always a contract name; transaction_id,
+      purchase_revenue and currency are null on non-purchase events, and transaction_id is also null
+      on purchases that lost it (they become fallback orders in fct_orders).
+    columns:
+      - name: event_id
+        description: "{{ doc('event_id') }} Unique here: duplicates are already removed."
+      - name: source
+        description: "{{ doc('source') }}"
+      - name: event_timestamp
+        description: "{{ doc('event_timestamp') }}"
+      - name: event_date
+        description: "{{ doc('event_date') }}"
+      - name: event_name
+        description: "{{ doc('event_name') }}"
+      - name: user_id
+        description: "{{ doc('user_id') }}"
+      - name: session_id
+        description: "{{ doc('session_id') }}"
+      - name: device_category
+        description: "{{ doc('device_category') }}"
+      - name: country
+        description: "{{ doc('country') }}"
+      - name: traffic_source
+        description: "{{ doc('traffic_source') }}"
+      - name: traffic_medium
+        description: "{{ doc('traffic_medium') }}"
+      - name: traffic_campaign
+        description: "{{ doc('traffic_campaign') }}"
+      - name: transaction_id
+        description: "{{ doc('transaction_id') }}"
+      - name: purchase_revenue
+        description: "{{ doc('purchase_revenue') }}"
+      - name: currency
+        description: "{{ doc('currency') }}"
