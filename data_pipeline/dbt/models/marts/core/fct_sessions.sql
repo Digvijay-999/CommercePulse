@@ -41,3 +41,8 @@ from sessions
 left join {{ ref('channel_mapping_simplified') }} as mapping
     on mapping.traffic_medium = sessions.traffic_medium
     and (mapping.traffic_source = sessions.traffic_source or mapping.traffic_source is null)
+-- If an exact-source row and an any-source row both match, the exact one wins (one row per session).
+qualify row_number() over (
+    partition by sessions.user_id, sessions.session_id
+    order by mapping.traffic_source nulls last
+) = 1

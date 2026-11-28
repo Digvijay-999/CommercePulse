@@ -13,7 +13,8 @@ seeds:
         traffic_medium: varchar
         channel: varchar
     data_tests:
-      # No two rows for the same pair, so a session can never match twice (no fan-out in fct_sessions).
+      # No two rows for the same pair. (An exact-source row and an any-source row for the same medium
+      # can both match; fct_sessions then keeps the exact one.)
       - unique_combination_of_columns:
           arguments:
             combination_of_columns: [traffic_source, traffic_medium]

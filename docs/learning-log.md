@@ -223,7 +223,7 @@ My explanation:
 
 ### Check yourself
 
-1. `fct_sessions` has 60,000 rows. What does one row mean, and why is `count(*)` on it the
+1. `fct_sessions` has 120,000 rows. What does one row mean, and why is `count(*)` on it the
    number of sessions?
 2. You join 2 orders to their 5 items and run `sum(purchase_revenue)`. How many rows does the
    join have, and why is the sum wrong?

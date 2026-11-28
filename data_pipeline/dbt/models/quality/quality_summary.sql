@@ -44,6 +44,8 @@ expected as (
         case when is_planted_source then coalesce(negative_price, 0) end                  as negative_price,
         -- the generator only removes session ids from page_view events, never from purchases
         case when is_planted_source then 0 end                                            as purchases_dropped,
+        -- the generator gives every purchase its own transaction_id
+        case when is_planted_source then 0 end                                            as purchases_sharing_transaction_id,
         case when is_planted_source then coalesce(out_of_order_sessions, 0) end           as out_of_order_sessions,
         case when is_planted_source then coalesce(out_of_order_with_purchase, 0) end      as funnel_purchase_gap
     from planted
@@ -160,7 +162,21 @@ checks as (
         'purchase_missing_transaction_id', 'tolerated',
         count(*), sum(purchase_revenue), (select purchase_missing_transaction_id from expected),
         'Purchases without a transaction_id. Kept as orders with a fallback order_id; revenue_affected IS in Revenue.'
-    from flagged where copy_number = 1 and event_name = 'purchase' and transaction_id is null
+    from flagged where row_status = 'kept' and event_name = 'purchase' and transaction_id is null
+
+    union all
+    select
+        'purchases_sharing_transaction_id', 'tolerated',
+        count(*), sum(purchase_revenue), (select purchases_sharing_transaction_id from expected),
+        'Extra purchase events whose transaction_id was already used by an earlier purchase. Only the first one becomes the order; revenue_affected (of the extra events) is NOT in Revenue.'
+    from (
+        select
+            purchase_revenue,
+            row_number() over (partition by transaction_id order by event_timestamp, event_id) as nth_purchase
+        from {{ ref('int_session_events') }}
+        where event_name = 'purchase' and transaction_id is not null
+    ) as purchases
+    where nth_purchase > 1
 
     union all
     select

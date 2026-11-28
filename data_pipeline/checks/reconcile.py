@@ -160,13 +160,16 @@ def collect_checks(manifest, raw, wh):
             select distinct o.user_id, f.cohort_month,
                    datediff('month', f.cohort_month, date_trunc('month', o.event_date)) as month_number
             from orders as o inner join first_orders as f using (user_id))
-        select (select count(*) from first_orders),
+        -- buyers only appear in the mart when there is a month 1, i.e. the data spans 2+ calendar months
+        select case when datediff('month', (select min(cohort_month) from first_orders),
+                                  date_trunc('month', (select max(event_date) from usable))) >= 1
+                    then (select count(*) from first_orders) else 0 end,
                count(*) filter (where month_number >= 1 and cast(cohort_month + to_months(month_number + 1)
                                 - interval 1 day as date) <= (select max(event_date) from usable))
         from repeat_months""")
     c_buyers, c_repeat, c_incomplete_shown = w("""
-        select sum(cohort_users) filter (where month_number = 1),
-               sum(repeat_buyers) filter (where is_complete),
+        select coalesce(sum(cohort_users) filter (where month_number = 1), 0),
+               coalesce(sum(repeat_buyers) filter (where is_complete), 0),  -- no complete cell -> 0, not null
                count(*) filter (where not is_complete and repeat_buyers is not null)
         from mart_purchase_cohorts""")
     add("marts", "mart_purchase_cohorts buyers = raw", buyers, c_buyers)
@@ -197,6 +200,9 @@ def main():
         if not path.exists():
             sys.exit(f"Missing {path}. Run: {fix}")
     manifest = json.loads((RAW / "manifest.json").read_text(encoding="utf-8"))
+    # shortcut: the checks assume the synthetic generator's planted rows; extend when the GA4 importer exists
+    if "invalid_rows" not in manifest or "out_of_order_sessions" not in manifest:
+        sys.exit(f"reconcile.py only supports synthetic data with planted rows for now (source '{SOURCE}').")
     raw = connect_raw()
     wh = duckdb.connect(str(WAREHOUSE), read_only=True)
     try:
