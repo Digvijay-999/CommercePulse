@@ -1,6 +1,6 @@
 -- Staging for raw_event_items. Grain: one row per item inside an event; (event_id, item_index) is unique.
 -- Only casts and light cleanup. No business logic. Column names already match the contract.
--- Deliberately invalid rows (negative prices) are kept on purpose; Phase 3 handles them.
+-- Deliberately invalid rows (negative prices) are kept on purpose; quality_summary counts them.
 select
     cast(event_id as varchar)            as event_id,
     cast(item_index as integer)          as item_index,

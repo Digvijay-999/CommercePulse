@@ -71,13 +71,13 @@ have something real to find. Staging keeps them and dbt only *warns* about them;
 `manifest.json` → `invalid_rows` records the real count per category, with the same
 descriptions as below.
 
-| Category | File | Rows | What was done | Phase 1 dbt test that sees it (warn) |
+| Category | File | Rows | What was done | dbt test that sees it (warn) |
 |---|---|---|---|---|
 | `missing_session_id` | `raw_events` | 20 | `page_view` events whose `session_id` was set to null | `not_null` on `stg_events.session_id` |
 | `unknown_event_name` | `raw_events` | 30 | Extra events named `add_to_wishlist` (not in the contract), inside real sessions, with no items | `accepted_values` on `stg_events.event_name` |
 | `duplicate_event_id` | `raw_events` | 25 | Exact copies of existing event rows (same `event_id`, same everything). 5 of them copy `purchase` events | `unique` on `stg_events.event_id` |
 | `purchase_missing_transaction_id` | `raw_events` | 10 | `purchase` events whose `transaction_id` was set to null. Revenue and items are kept | `not_null` on `stg_events.transaction_id` (purchases only) |
-| `negative_price` | `raw_event_items` | 15 | Items on `view_item` events whose `price` was made negative (`item_revenue` = price × quantity, so it is negative too) | none yet (Phase 3 adds range checks) |
+| `negative_price` | `raw_event_items` | 15 | Items on `view_item` events whose `price` was made negative (`item_revenue` = price × quantity, so it is negative too) | `non_negative` on `stg_event_items.price` and `item_revenue` |
 
 Rules that make these rows "known":
 

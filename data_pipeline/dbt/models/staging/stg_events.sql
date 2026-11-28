@@ -2,7 +2,7 @@
 -- Only casts and light cleanup (trim, lower-case, empty text -> null). No business logic.
 -- Column names already match the contract, so nothing is renamed.
 -- Deliberately invalid rows (duplicates, unknown event names, missing ids) are kept on purpose:
--- the tests in _staging.yml warn about them, and Phase 3 handles them.
+-- the tests in _staging.yml warn about them, and quality_summary counts them.
 select
     cast(event_id as varchar)                as event_id,
     cast(source as varchar)                  as source,

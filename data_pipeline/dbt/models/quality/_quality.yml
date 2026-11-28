@@ -1,0 +1,38 @@
+version: 2
+
+models:
+  - name: quality_summary
+    description: >
+      Grain: one row per quality check. check_type 'structural' = a bug in our own pipeline
+      (severity error, expected 0 rows); 'tolerated' = a known quirk of the source data (severity
+      warn: counted and shown, never hidden, never crashes the build). expected_count comes from
+      manifest.json where rows were planted on purpose. Every planted category appears here.
+      status 'fail' (expected count known and different) makes the build fail.
+    columns:
+      - name: check_name
+        description: "Name of the check. Tolerated checks use the manifest.json category names."
+        data_tests: [unique, not_null]
+      - name: check_type
+        description: "'structural' (our pipeline) or 'tolerated' (source quirk)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["structural", "tolerated"]
+      - name: severity
+        description: "'error' for structural checks, 'warn' for tolerated ones."
+      - name: rows_affected
+        description: "Rows (or sessions, for the session checks) the check found."
+        data_tests: [not_null]
+      - name: revenue_affected
+        description: "Purchase revenue on the affected rows, where that means something. See the description of each check for whether it is in Revenue."
+      - name: expected_count
+        description: "Expected rows_affected: 0 for structural checks, the planted count for tolerated ones, null when unknown (e.g. GA4)."
+      - name: status
+        description: "'pass', 'warn' (tolerated quirk found, as expected) or 'fail' (rows_affected differs from a known expected_count)."
+        data_tests:
+          # Error severity: any 'fail' stops the build.
+          - accepted_values:
+              arguments:
+                values: ["pass", "warn"]
+      - name: description
+        description: "What the check looks for, in plain words."

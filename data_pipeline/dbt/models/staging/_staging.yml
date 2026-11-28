@@ -3,7 +3,8 @@ version: 2
 # Tests on the staging models. Most are errors: they should never fail.
 # The ones marked `severity: warn` WILL find rows: the generator plants a known set of invalid
 # rows on purpose (docs/data-dictionary.md, manifest.json -> invalid_rows). They warn instead of
-# failing the build so the build stays green. Phase 3 handles those rows properly.
+# failing the build: they are tolerated source quirks. int_events_flagged labels them and
+# quality_summary counts each category against manifest.json (a wrong count fails the build there).
 # Column descriptions shared with other models live in ../_column_docs.md.
 
 models:
@@ -83,6 +84,10 @@ models:
                 severity: warn
       - name: purchase_revenue
         description: "{{ doc('purchase_revenue') }}"
+        data_tests:
+          - non_negative:   # contract: >= 0. A source quirk, so warn (none planted).
+              config:
+                severity: warn
       - name: currency
         description: "{{ doc('currency') }}"
 
@@ -91,7 +96,7 @@ models:
       One row per item inside an event; (event_id, item_index) is unique. Only casts and trimming.
       No business logic. Nulls: none expected (every column is tested not_null). Duplicates: none;
       the generator duplicates event rows but never their items. The 15 planted negative prices (on
-      view_item items only) are kept; Phase 3 adds range checks.
+      view_item items only) are kept and warned about; quality_summary counts them (negative_price).
     data_tests:
       - unique_combination_of_columns:   # our own generic test: tests/generic/
           arguments:
@@ -120,10 +125,20 @@ models:
         data_tests: [not_null]
       - name: price
         description: "{{ doc('price') }}"
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          # warn: 15 planted negative prices on view_item items (invalid_rows.negative_price).
+          - non_negative:
+              config:
+                severity: warn
       - name: quantity
         description: "{{ doc('quantity') }}"
         data_tests: [not_null]
       - name: item_revenue
         description: "{{ doc('item_revenue') }}"
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          # warn: the same 15 planted items (item_revenue = price x quantity).
+          - non_negative:
+              config:
+                severity: warn

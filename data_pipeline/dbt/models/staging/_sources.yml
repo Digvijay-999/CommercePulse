@@ -14,3 +14,11 @@ sources:
         description: "Grain: one row per event."
       - name: raw_event_items
         description: "Grain: one row per item inside an event."
+      - name: manifest
+        description: >
+          manifest.json of the active source, read as ONE row of text (column `content`). Values are
+          picked out with json_extract, which gives null for a field that is missing (e.g. a GA4
+          manifest has no planted rows). quality_summary uses it for expected counts.
+        config:
+          meta:
+            external_location: "read_text('data/raw/{{ env_var('COMMERCEPULSE_SOURCE', 'synthetic') }}/manifest.json')"
