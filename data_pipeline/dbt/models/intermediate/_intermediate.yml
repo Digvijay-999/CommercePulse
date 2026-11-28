@@ -93,3 +93,39 @@ models:
         description: "{{ doc('purchase_revenue') }}"
       - name: currency
         description: "{{ doc('currency') }}"
+
+  - name: int_session_funnel
+    description: >
+      One row per session (user_id, session_id), with the time each funnel step was reached in STRICT
+      timestamp order: view_item -> add_to_cart -> begin_checkout -> purchase. A step counts only if it
+      happens strictly AFTER the time the previous step was reached, in the same session (equal
+      timestamps do not count). Each step uses the first matching event after the previous step.
+      Example: view 10:00, checkout 10:01, cart 10:02 reaches view and cart, not checkout or purchase.
+      Nulls: a step's *_at is null when it was not reached; then every later step is null too.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [user_id, session_id]
+    columns:
+      - name: user_id
+        description: "{{ doc('user_id') }}"
+        data_tests: [not_null]
+      - name: session_id
+        description: "{{ doc('session_id') }}"
+        data_tests: [not_null]
+      - name: view_at
+        description: "Time of the session's first view_item. Null if none."
+      - name: cart_at
+        description: "Time of the first add_to_cart strictly after view_at. Null if the step was not reached."
+      - name: checkout_at
+        description: "Time of the first begin_checkout strictly after cart_at. Null if the step was not reached."
+      - name: purchase_at
+        description: "Time of the first purchase strictly after checkout_at. Null if the step was not reached."
+      - name: reached_view
+        description: "True when view_at is not null."
+      - name: reached_cart
+        description: "True when cart_at is not null."
+      - name: reached_checkout
+        description: "True when checkout_at is not null."
+      - name: reached_purchase
+        description: "True when purchase_at is not null (a full, strictly ordered funnel)."

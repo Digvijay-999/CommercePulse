@@ -1,0 +1,28 @@
+version: 2
+
+seeds:
+  - name: channel_mapping_simplified
+    description: >
+      SIMPLIFIED channel mapping (not GA4's default channel grouping): traffic source + medium ->
+      channel. An empty traffic_source means "any source" for that medium. A session that matches no
+      row gets channel 'Other' (in fct_sessions). The rules are documented in
+      docs/metric-definitions.md (Channel performance); change them there first, then here.
+    config:
+      column_types:
+        traffic_source: varchar
+        traffic_medium: varchar
+        channel: varchar
+    data_tests:
+      # No two rows for the same pair, so a session can never match twice (no fan-out in fct_sessions).
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [traffic_source, traffic_medium]
+    columns:
+      - name: traffic_source
+        description: "Traffic source to match exactly, or empty (null) = any source."
+      - name: traffic_medium
+        description: "Traffic medium to match exactly."
+        data_tests: [not_null]
+      - name: channel
+        description: "Channel name shown in the marts and on the dashboard."
+        data_tests: [not_null]

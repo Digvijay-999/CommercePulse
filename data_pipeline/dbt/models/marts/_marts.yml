@@ -1,0 +1,183 @@
+version: 2
+
+# Marts: the tables the API reads. Metric definitions: docs/metric-definitions.md.
+# Every column says how the API must aggregate it:
+#   "Additive: sum." -> sum it over any filter (dates, devices, channels, ...).
+#   Rates (conversion, AOV, step rates, repeat rate) are NEVER stored: the API sums numerator and
+#   denominator over the filter first, then divides.
+# Users (distinct user_id) are in NO mart: distinct counts can't be added up across rows (a user
+# active on 3 days would be counted 3 times). The API always computes users with
+# count(distinct user_id) on fct_sessions, with the same filters.
+# Every test here is an error: these are our own tables.
+
+models:
+  - name: mart_channel_performance
+    description: >
+      Grain: one row per report_date x device_category x traffic_source x traffic_medium (channel
+      is fixed by source + medium). Sessions and converted sessions count on the session's date;
+      orders and revenue on the order's date, credited to the channel of the session the order
+      happened in. Channel comes from the SIMPLIFIED mapping (seed channel_mapping_simplified).
+      All measures are additive. Conversion = sum(converted_sessions) / sum(sessions);
+      AOV = sum(revenue) / sum(orders). No users column (see the note at the top of this file).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [report_date, device_category, traffic_source, traffic_medium]
+    columns:
+      - name: report_date
+        description: "UTC date: session_date for session columns, order_date for order columns. Filter key."
+        data_tests: [not_null]
+      - &device_category
+        name: device_category
+        description: "desktop, mobile or tablet (from the session). Filter key."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["desktop", "mobile", "tablet"]
+      - &channel
+        name: channel
+        description: "Channel from the simplified source/medium mapping (seed channel_mapping_simplified). Filter key."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Direct", "Organic Search", "Paid Search", "Paid Social", "Email", "Referral", "Other"]
+      - name: traffic_source
+        description: "{{ doc('traffic_source') }} Taken from the session's first event."
+      - name: traffic_medium
+        description: "{{ doc('traffic_medium') }} Taken from the session's first event."
+      - &sessions
+        name: sessions
+        description: "Number of sessions that started on this date. Additive: sum."
+        data_tests: [not_null]
+      - &converted_sessions
+        name: converted_sessions
+        description: "Sessions (counted on their start date) with at least one purchase. Additive: sum. Session conversion rate = sum(converted_sessions) / sum(sessions)."
+        data_tests: [not_null]
+      - &orders
+        name: orders
+        description: "Number of orders placed on this date. Additive: sum."
+        data_tests: [not_null]
+      - &revenue
+        name: revenue
+        description: "Order revenue (sum of purchase_revenue, one value per order) on this date. Additive: sum. AOV = sum(revenue) / sum(orders). Never add item revenue to it."
+        data_tests: [not_null]
+
+  - name: mart_daily_performance
+    description: >
+      Grain: one row per report_date x device_category x channel. mart_channel_performance summed
+      over traffic source and medium; feeds the overview KPI cards and daily trend. All measures are
+      additive (sum over the filter, then divide for rates). No users column: the API counts users
+      with count(distinct user_id) on fct_sessions.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [report_date, device_category, channel]
+    columns:
+      - name: report_date
+        description: "UTC date: session_date for session columns, order_date for order columns. Filter key."
+        data_tests: [not_null]
+      - *device_category
+      - *channel
+      - *sessions
+      - *converted_sessions
+      - *orders
+      - *revenue
+
+  - name: mart_funnel
+    description: >
+      Grain: one row per session_date x device_category x channel. Counts of sessions that reached
+      each funnel step in STRICT timestamp order (view_item -> add_to_cart -> begin_checkout ->
+      purchase; a step counts only if it happens strictly after the previous step; the rule lives in
+      int_session_funnel). All columns are additive. Step rate = sum(reached_X) / sum(sessions);
+      step-to-step = sum(reached_X) / sum(reached_previous). reached_purchase can be LOWER than
+      converted_sessions in mart_daily_performance: sessions whose steps happened out of order still
+      have real orders but don't complete the funnel (quality_summary: funnel_purchase_gap).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [session_date, device_category, channel]
+    columns:
+      - name: session_date
+        description: "UTC date the session started. Filter key."
+        data_tests: [not_null]
+      - *device_category
+      - *channel
+      - name: sessions
+        description: "All sessions, the denominator of the step rates. Additive: sum."
+        data_tests: [not_null]
+      - name: reached_view
+        description: "Sessions with a view_item. Additive: sum."
+      - name: reached_cart
+        description: "Sessions with an add_to_cart strictly after their first view_item. Additive: sum."
+      - name: reached_checkout
+        description: "Sessions with a begin_checkout strictly after the cart step was reached. Additive: sum."
+      - name: reached_purchase
+        description: "Sessions with a purchase strictly after the checkout step was reached. Additive: sum."
+
+  - name: mart_purchase_cohorts
+    description: >
+      Grain: one row per cohort_month x month_number x device_category x channel. A buyer's cohort is
+      the month of their first order; device and channel are those of that first order, so each buyer
+      is in exactly one group. month_number = months after the cohort month (1 up to the last month
+      with data; month 0 is left out). Incomplete cells (the month's last day is not in the data yet)
+      have repeat_buyers = null, never 0. cohort_users and repeat_buyers are additive over device and
+      channel: repeat rate = sum(repeat_buyers) / sum(cohort_users), only over complete cells.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [cohort_month, month_number, device_category, channel]
+    columns:
+      - name: cohort_month
+        description: "First day of the month of the buyers' first order. Filter key for date ranges."
+        data_tests: [not_null]
+      - name: month_number
+        description: "Months after the cohort month: 1, 2, 3..."
+        data_tests: [not_null]
+      - name: device_category
+        description: "Device of the buyer's first order: desktop, mobile or tablet. Filter key."
+        data_tests: [not_null]
+      - name: channel
+        description: "Channel of the buyer's first order (simplified mapping). Filter key."
+        data_tests: [not_null]
+      - name: cohort_users
+        description: "Buyers in this cohort group (same value for every month_number). Additive over device and channel: sum. Do not sum over month_number."
+        data_tests: [not_null]
+      - name: is_complete
+        description: "True when the last day of month cohort_month + month_number is inside the data. False cells must be shown as incomplete (hatched), never as 0%."
+        data_tests: [not_null]
+      - name: repeat_buyers
+        description: "Cohort buyers who ordered again in that month. Null when is_complete is false. Additive over device and channel: sum."
+
+  - name: mart_product_performance
+    description: >
+      Grain: one row per order_date x device_category x channel x item_id. Product revenue = sum of
+      item_revenue of purchased items (from fct_order_items only; order revenue is never added to
+      it). units_sold and item_revenue are additive over any filter, including product and category.
+      The total of item_revenue equals total order revenue (a check, see
+      tests/assert_product_revenue_equals_order_revenue.sql).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_date, device_category, channel, item_id]
+    columns:
+      - name: order_date
+        description: "UTC date of the order. Filter key."
+        data_tests: [not_null]
+      - *device_category
+      - *channel
+      - name: item_id
+        description: "{{ doc('item_id') }}"
+        data_tests: [not_null]
+      - name: item_name
+        description: "{{ doc('item_name') }}"
+      - name: item_category
+        description: "{{ doc('item_category') }} Filter key."
+        data_tests: [not_null]
+      - name: units_sold
+        description: "Units of this product sold (sum of quantity). Additive: sum."
+        data_tests: [not_null]
+      - name: item_revenue
+        description: "Product revenue: sum of item_revenue (price x quantity) of purchased items. Additive: sum. Never add order revenue to it."
+        data_tests: [not_null]

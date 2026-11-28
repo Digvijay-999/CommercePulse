@@ -1,0 +1,9 @@
+traffic_source,traffic_medium,channel
+(direct),(none),Direct
+,organic,Organic Search
+google,cpc,Paid Search
+bing,cpc,Paid Search
+facebook,cpc,Paid Social
+instagram,cpc,Paid Social
+,email,Email
+,referral,Referral

@@ -1,6 +1,7 @@
 -- One row per session = one (user_id, session_id) pair, built from kept events only.
 -- The reached_* / has_purchase flags only say "this event happened in the session".
--- The strictly ordered funnel (view -> cart -> checkout -> purchase by timestamp) comes in Phase 3.
+-- The strictly ordered funnel (view -> cart -> checkout -> purchase by timestamp) is int_session_funnel.
+with sessions as (
 select
     user_id,
     session_id,
@@ -29,3 +30,14 @@ select
     bool_or(event_name = 'purchase')       as has_purchase
 from {{ ref('int_session_events') }}
 group by user_id, session_id
+)
+
+-- channel: the simplified mapping (seeds/channel_mapping_simplified.csv). A seed row with an empty
+-- source matches any source with that medium. No match -> 'Other'.
+select
+    sessions.*,
+    coalesce(mapping.channel, 'Other') as channel
+from sessions
+left join {{ ref('channel_mapping_simplified') }} as mapping
+    on mapping.traffic_medium = sessions.traffic_medium
+    and (mapping.traffic_source = sessions.traffic_source or mapping.traffic_source is null)

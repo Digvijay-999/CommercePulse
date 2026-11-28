@@ -12,7 +12,8 @@ models:
       events only). Duplicates: impossible, the rows are grouped by the pair. Nulls: user_id and
       session_id are never null; country and the traffic columns are null when the session's first
       event had none (traffic_campaign usually is). The reached_* and has_purchase flags only say an
-      event happened in the session; the strictly ordered funnel comes in Phase 3.
+      event happened in the session; the strictly ordered funnel is int_session_funnel. channel comes
+      from the simplified mapping (seed channel_mapping_simplified); no match gives 'Other'.
     data_tests:
       - unique_combination_of_columns:   # primary key = the pair
           arguments:
@@ -60,6 +61,13 @@ models:
         description: "True if the session has at least one begin_checkout event (order of events not checked)."
       - name: has_purchase
         description: "True if the session has at least one purchase event. Used for session conversion rate."
+      - name: channel
+        description: "Channel from traffic_source + traffic_medium via the simplified mapping (seed channel_mapping_simplified); 'Other' when nothing matches."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Direct", "Organic Search", "Paid Search", "Paid Social", "Email", "Referral", "Other"]
 
   - name: fct_orders
     description: >
@@ -68,7 +76,8 @@ models:
       purchase events share one transaction_id, only the first is kept (purchase_event_count shows how
       many there were). Nulls: a purchase without a transaction_id gets order_id = 'fallback_' +
       its event_id and is_fallback_order_id = true; its transaction_id stays null. Revenue totals
-      come from this table (one purchase_revenue per order).
+      come from this table (one purchase_revenue per order). device_category, channel, traffic_source
+      and traffic_medium are copied from the order's session in fct_sessions.
     columns:
       - name: order_id
         description: "Primary key. The transaction_id, or 'fallback_' + purchase_event_id when the purchase has no transaction_id."
@@ -93,6 +102,16 @@ models:
         description: "{{ doc('currency') }}"
       - name: purchase_event_count
         description: "How many purchase events carried this order_id. 1 unless the source sent the same transaction twice."
+      - name: device_category
+        description: "Device of the order's session."
+        data_tests: [not_null]   # every order belongs to a session in fct_sessions
+      - name: channel
+        description: "Channel of the order's session (simplified mapping)."
+        data_tests: [not_null]
+      - name: traffic_source
+        description: "Traffic source of the order's session. Can be null."
+      - name: traffic_medium
+        description: "Traffic medium of the order's session. Can be null."
 
   - name: fct_order_items
     description: >
