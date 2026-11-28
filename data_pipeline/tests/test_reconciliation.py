@@ -27,7 +27,7 @@ def raw():
     """In-memory DuckDB that only sees the raw Parquet file (view `ev` = raw_events)."""
     assert (RAW / "raw_events.parquet").exists(), "No raw data: run 'uv run poe generate' first"
     con = duckdb.connect()
-    con.execute(f"create view ev as select * from read_parquet('{(RAW / 'raw_events.parquet').as_posix()}')")
+    con.read_parquet(str(RAW / "raw_events.parquet")).create_view("ev")
     yield con
     con.close()
 
@@ -48,15 +48,16 @@ def test_orders_and_revenue_match_raw(raw, warehouse, manifest):
         with purchase_events as (
             -- Planted duplicates are exact copies: DISTINCT keeps one of each.
             -- Like the models, only purchases with a usable session count (none are planted without one).
-            select distinct event_id, transaction_id, purchase_revenue
+            select distinct event_id, event_timestamp, transaction_id, purchase_revenue
             from ev
             where event_name = 'purchase' and user_id is not null and session_id is not null
         ),
         orders as (
             -- One order per transaction_id; a purchase without one is an order on its own.
+            -- One revenue value per order: the earliest purchase event's, same rule as fct_orders.
             select
-                coalesce(transaction_id, event_id) as order_key,
-                min(purchase_revenue)              as revenue,   -- one value per order
+                coalesce(transaction_id, event_id)                                    as order_key,
+                arg_min(purchase_revenue, struct_pack(event_timestamp, event_id))     as revenue,
                 bool_or(transaction_id is null)    as is_fallback
             from purchase_events
             group by order_key
@@ -84,12 +85,25 @@ def test_orders_and_revenue_match_raw(raw, warehouse, manifest):
 
 def test_every_raw_event_row_is_accounted_for(raw, warehouse, manifest):
     """Raw event rows = kept rows + excluded rows, and each exclusion reason matches the manifest."""
-    raw_rows = raw.sql("select count(*) from ev").fetchone()[0]
+    raw_rows, raw_kept, raw_sessions = raw.sql(
+        """
+        with usable as (
+            -- one copy per event (duplicates are exact copies), with a session and a contract event name
+            select distinct * from ev
+            where user_id is not null and session_id is not null
+              and event_name in ('session_start', 'page_view', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase')
+        )
+        select (select count(*) from ev), count(*), count(distinct (user_id, session_id))
+        from usable
+        """
+    ).fetchone()
     by_status = dict(warehouse.sql("select row_status, count(*) from int_events_flagged group by row_status").fetchall())
     kept_rows = warehouse.sql("select count(*) from int_session_events").fetchone()[0]
+    sessions = warehouse.sql("select count(*) from fct_sessions").fetchone()[0]
 
     assert sum(by_status.values()) == raw_rows
-    assert by_status.pop("kept") == kept_rows
+    assert by_status.pop("kept") == kept_rows == raw_kept
+    assert sessions == raw_sessions
     planted = {category: info["rows"] for category, info in manifest["invalid_rows"].items()}
     reasons = ("duplicate_event_id", "missing_session_id", "unknown_event_name")
     assert by_status == {reason: planted[reason] for reason in reasons if planted[reason]}

@@ -115,6 +115,9 @@ from fct_orders;
 **Edge cases**
 - Never sum `item_revenue` together with `purchase_revenue` (see the rule above).
 - Fallback-id orders are real orders: their revenue counts.
+- A purchase without a `user_id` or `session_id` is **not** in Revenue: it is excluded with the
+  other unusable events and only shows up as `missing_*` in `int_events_flagged`. The synthetic data
+  has none. Phase 3's quality report should show any such revenue explicitly.
 - Revenue is in the event's `currency`. The synthetic data is all `USD`. Mixing currencies would
   need a conversion first, which we don't do (yet).
 - Filter by `order_date` (when the purchase happened), not by session date.

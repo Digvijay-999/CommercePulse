@@ -6,7 +6,8 @@ with numbered as (
     select
         *,
         -- 1 for the first copy of each event_id, 2, 3... for repeats.
-        -- The planted duplicates are exact copies, so which copy counts as "first" changes nothing.
+        -- Copies are exact (tests/assert_duplicate_events_are_exact_copies.sql), so which copy
+        -- counts as "first" changes nothing.
         row_number() over (partition by event_id order by event_timestamp) as copy_number
     from {{ ref('stg_events') }}
 )
