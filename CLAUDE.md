@@ -30,18 +30,27 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/bootstrap/generate_synthetic.py` | Synthetic data generator (writes Parquet + `manifest.json`) |
 | `data_pipeline/dbt/` | dbt project; `profiles.yml` lives here (not in `~/.dbt`) |
 | `data_pipeline/dbt/models/staging/` | `_sources.yml`, staging models + their tests |
-| `data_pipeline/tests/` | pytest tests |
-| `docs/` | `project-brief.md`, `data-dictionary.md`, `learning-log.md` |
+| `data_pipeline/dbt/models/intermediate/` | `int_events_flagged` (every raw row + `row_status`), `int_session_events` (kept rows) |
+| `data_pipeline/dbt/models/marts/core/` | `fct_sessions`, `fct_orders`, `fct_order_items` |
+| `data_pipeline/dbt/models/_column_docs.md` | Shared column descriptions (`{% docs %}` blocks used via `doc()`) |
+| `data_pipeline/dbt/tests/` | Singular tests; `generic/` holds our own generic tests |
+| `data_pipeline/scripts/` | Helper scripts (`peek.py`) |
+| `data_pipeline/tests/` | pytest tests (generator, raw-vs-warehouse reconciliation) |
+| `docs/` | `project-brief.md`, `data-dictionary.md`, `metric-definitions.md`, `learning-log.md` |
 | `data/` | Generated, gitignored: `raw/<source>/`, `warehouse/<source>.duckdb` |
 
-## Common commands (run from the repo root)
+## Common commands (poethepoet tasks in `pyproject.toml`; they work in PowerShell)
 ```sh
-uv sync                                                        # install everything from uv.lock
-uv run python data_pipeline/bootstrap/generate_synthetic.py    # regenerate synthetic data
-uv run dbt build --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt   # build + test models
-uv run pytest                                                  # Python tests
+uv sync              # install everything from uv.lock
+uv run poe refresh   # generate -> build -> test
+uv run poe generate  # regenerate synthetic data (extra args pass through: --seed 1)
+uv run poe build     # dbt build (models + tests); extra args pass through: --select fct_orders
+uv run poe test      # pytest (generator + reconciliation; needs a built warehouse)
+uv run poe docs      # dbt docs generate --static -> data_pipeline/dbt/target/static_index.html
+uv run poe peek      # raw event counts by event_name
 ```
-dbt must run from the repo root: the paths in `profiles.yml` and `_sources.yml` are relative to it.
+poe always runs tasks from the repo root. That matters: the paths in `profiles.yml` and
+`_sources.yml` are relative to it, so plain `dbt` commands must also run from the repo root.
 
 ## Do not upgrade without checking
 - **`dbt-duckdb==1.11.1` + `duckdb==1.5.5`** (pinned in `pyproject.toml`, locked in `uv.lock`).
