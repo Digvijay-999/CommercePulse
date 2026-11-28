@@ -181,3 +181,51 @@ models:
       - name: item_revenue
         description: "Product revenue: sum of item_revenue (price x quantity) of purchased items. Additive: sum. Never add order revenue to it."
         data_tests: [not_null]
+
+unit_tests:
+  # Known answers for cohort completeness. Orders (all desktop / Direct unless noted):
+  #   A: 15 Jan, 3 Feb    B: 20 Jan, 10 Mar    C: 2 Feb    D (mobile / Email): 25 Jan
+  # Cohorts: Jan = A, B (desktop/Direct) + D (mobile/Email); Feb = C. Months 1 and 2 (Jan -> Mar).
+  - name: cohorts_incomplete_months_are_null_not_zero
+    description: "Data ends 20 Mar: February (month 1 of Jan) is complete, March is not, so March cells are null, even though B did buy in March."
+    model: mart_purchase_cohorts
+    given:
+      - input: ref('fct_orders')
+        rows: &cohort_orders
+          - {order_id: o1, user_id: A, ordered_at: "2026-01-15 10:00:00+00", order_date: "2026-01-15", device_category: desktop, channel: Direct}
+          - {order_id: o2, user_id: A, ordered_at: "2026-02-03 10:00:00+00", order_date: "2026-02-03", device_category: desktop, channel: Direct}
+          - {order_id: o3, user_id: B, ordered_at: "2026-01-20 10:00:00+00", order_date: "2026-01-20", device_category: desktop, channel: Direct}
+          - {order_id: o4, user_id: B, ordered_at: "2026-03-10 10:00:00+00", order_date: "2026-03-10", device_category: desktop, channel: Direct}
+          - {order_id: o5, user_id: C, ordered_at: "2026-02-02 10:00:00+00", order_date: "2026-02-02", device_category: desktop, channel: Direct}
+          - {order_id: o6, user_id: D, ordered_at: "2026-01-25 10:00:00+00", order_date: "2026-01-25", device_category: mobile,  channel: Email}
+      - input: ref('int_session_events')
+        rows:
+          - {event_date: "2026-01-15"}
+          - {event_date: "2026-03-20"}   # last day of data
+    expect:
+      rows:
+        - {cohort_month: "2026-01-01", month_number: 1, device_category: desktop, channel: Direct, cohort_users: 2, is_complete: true,  repeat_buyers: 1}
+        - {cohort_month: "2026-01-01", month_number: 2, device_category: desktop, channel: Direct, cohort_users: 2, is_complete: false, repeat_buyers: null}
+        - {cohort_month: "2026-01-01", month_number: 1, device_category: mobile,  channel: Email,  cohort_users: 1, is_complete: true,  repeat_buyers: 0}
+        - {cohort_month: "2026-01-01", month_number: 2, device_category: mobile,  channel: Email,  cohort_users: 1, is_complete: false, repeat_buyers: null}
+        - {cohort_month: "2026-02-01", month_number: 1, device_category: desktop, channel: Direct, cohort_users: 1, is_complete: false, repeat_buyers: null}
+        - {cohort_month: "2026-02-01", month_number: 2, device_category: desktop, channel: Direct, cohort_users: 1, is_complete: false, repeat_buyers: null}
+
+  - name: cohorts_month_ending_on_last_data_day_is_complete
+    description: "Same orders, data ends 31 Mar (the last day of March): March cells are complete, so a real 0 is shown for C."
+    model: mart_purchase_cohorts
+    given:
+      - input: ref('fct_orders')
+        rows: *cohort_orders
+      - input: ref('int_session_events')
+        rows:
+          - {event_date: "2026-01-15"}
+          - {event_date: "2026-03-31"}
+    expect:
+      rows:
+        - {cohort_month: "2026-01-01", month_number: 1, device_category: desktop, channel: Direct, cohort_users: 2, is_complete: true,  repeat_buyers: 1}
+        - {cohort_month: "2026-01-01", month_number: 2, device_category: desktop, channel: Direct, cohort_users: 2, is_complete: true,  repeat_buyers: 1}
+        - {cohort_month: "2026-01-01", month_number: 1, device_category: mobile,  channel: Email,  cohort_users: 1, is_complete: true,  repeat_buyers: 0}
+        - {cohort_month: "2026-01-01", month_number: 2, device_category: mobile,  channel: Email,  cohort_users: 1, is_complete: true,  repeat_buyers: 0}
+        - {cohort_month: "2026-02-01", month_number: 1, device_category: desktop, channel: Direct, cohort_users: 1, is_complete: true,  repeat_buyers: 0}
+        - {cohort_month: "2026-02-01", month_number: 2, device_category: desktop, channel: Direct, cohort_users: 1, is_complete: false, repeat_buyers: null}
