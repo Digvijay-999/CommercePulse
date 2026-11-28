@@ -92,10 +92,20 @@ models:
       No business logic. Nulls: none expected (every column is tested not_null). Duplicates: none;
       the generator duplicates event rows but never their items. The 15 planted negative prices (on
       view_item items only) are kept; Phase 3 adds range checks.
+    data_tests:
+      - unique_combination_of_columns:   # our own generic test: tests/generic/
+          arguments:
+            combination_of_columns: [event_id, item_index]
     columns:
       - name: event_id
         description: "The event this item belongs to. Links to stg_events.event_id."
-        data_tests: [not_null]
+        data_tests:
+          - not_null
+          # Every item belongs to an existing event (no orphan items).
+          - relationships:
+              arguments:
+                to: ref('stg_events')
+                field: event_id
       - name: item_index
         description: "{{ doc('item_index') }}"
         data_tests: [not_null]

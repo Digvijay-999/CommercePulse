@@ -64,6 +64,7 @@ models:
     columns:
       - name: event_id
         description: "{{ doc('event_id') }} Unique here: duplicates are already removed."
+        data_tests: [unique, not_null]   # proves the deduplication worked
       - name: source
         description: "{{ doc('source') }}"
       - name: event_timestamp

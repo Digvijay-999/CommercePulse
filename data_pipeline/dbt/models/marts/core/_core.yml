@@ -2,6 +2,8 @@ version: 2
 
 # The core fact tables. Metric definitions built on them: docs/metric-definitions.md.
 # Column descriptions shared with other models live in ../../_column_docs.md.
+# Every test here is an error (the default): these are our own tables, so a failure is a pipeline bug.
+# More tests: tests/assert_order_revenue_equals_item_revenue.sql, data_pipeline/tests/test_reconciliation.py
 
 models:
   - name: fct_sessions
@@ -11,11 +13,17 @@ models:
       session_id are never null; country and the traffic columns are null when the session's first
       event had none (traffic_campaign usually is). The reached_* and has_purchase flags only say an
       event happened in the session; the strictly ordered funnel comes in Phase 3.
+    data_tests:
+      - unique_combination_of_columns:   # primary key = the pair
+          arguments:
+            combination_of_columns: [user_id, session_id]
     columns:
       - name: user_id
         description: "{{ doc('user_id') }}"
+        data_tests: [not_null]
       - name: session_id
         description: "{{ doc('session_id') }}"
+        data_tests: [not_null]
       - name: session_start_at
         description: "UTC timestamp of the session's first kept event."
       - name: session_end_at
@@ -64,6 +72,7 @@ models:
     columns:
       - name: order_id
         description: "Primary key. The transaction_id, or 'fallback_' + purchase_event_id when the purchase has no transaction_id."
+        data_tests: [unique, not_null]
       - name: is_fallback_order_id
         description: "True when order_id is a fallback because the purchase event had no transaction_id."
       - name: transaction_id
@@ -92,11 +101,22 @@ models:
       keys mean the join can't multiply rows. Nulls: none expected. Every row links to fct_orders, and
       per order the item_revenue adds up to the order's purchase_revenue. Product revenue comes from
       this table.
+    data_tests:
+      - unique_combination_of_columns:   # primary key = the pair
+          arguments:
+            combination_of_columns: [order_id, item_index]
     columns:
       - name: order_id
         description: "The order this item belongs to. Links to fct_orders.order_id."
+        data_tests:
+          - not_null
+          - relationships:   # no item without an order
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
       - name: item_index
         description: "{{ doc('item_index') }}"
+        data_tests: [not_null]
       - name: item_id
         description: "{{ doc('item_id') }}"
       - name: item_name
