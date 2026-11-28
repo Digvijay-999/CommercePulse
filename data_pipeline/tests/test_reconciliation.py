@@ -5,6 +5,8 @@ read a dbt model by accident.
 Needs generated data AND a built warehouse: run `uv run poe refresh` (or `poe generate` + `poe build`).
 """
 
+import copy
+import importlib.util
 import json
 from pathlib import Path
 
@@ -107,3 +109,27 @@ def test_every_raw_event_row_is_accounted_for(raw, warehouse, manifest):
     planted = {category: info["rows"] for category, info in manifest["invalid_rows"].items()}
     reasons = ("duplicate_event_id", "missing_session_id", "unknown_event_name")
     assert by_status == {reason: planted[reason] for reason in reasons if planted[reason]}
+
+
+def load_reconcile():
+    """Import data_pipeline/checks/reconcile.py (a script, not a package)."""
+    spec = importlib.util.spec_from_file_location("reconcile", REPO_ROOT / "data_pipeline" / "checks" / "reconcile.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_reconcile_catches_a_mismatch(manifest, warehouse, capsys):
+    """reconcile.py is all green on the real data, and fails (exit 1) when one manifest number is off."""
+    reconcile = load_reconcile()
+    raw = reconcile.connect_raw()
+    checks = reconcile.collect_checks(manifest, raw, warehouse)
+    assert all(expected == actual for _, _, expected, actual in checks)
+
+    wrong = copy.deepcopy(manifest)
+    wrong["row_counts"]["raw_events.parquet"] += 1
+    bad = reconcile.collect_checks(wrong, raw, warehouse)
+    raw.close()
+    assert [name for _, name, expected, actual in bad if expected != actual] == ["raw_events rows = manifest"]
+    assert reconcile.print_table(bad) == 1
+    assert "FAIL" in capsys.readouterr().out

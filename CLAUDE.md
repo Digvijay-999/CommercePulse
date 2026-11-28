@@ -34,6 +34,7 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/dbt/models/marts/core/` | `fct_sessions`, `fct_orders`, `fct_order_items` |
 | `data_pipeline/dbt/models/_column_docs.md` | Shared column descriptions (`{% docs %}` blocks used via `doc()`) |
 | `data_pipeline/dbt/tests/` | Singular tests; `generic/` holds our own generic tests |
+| `data_pipeline/checks/reconcile.py` | Layer-by-layer reconciliation (manifest → raw → … → marts) |
 | `data_pipeline/scripts/` | Helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, raw-vs-warehouse reconciliation) |
 | `docs/` | `project-brief.md`, `data-dictionary.md`, `metric-definitions.md`, `learning-log.md` |
@@ -42,9 +43,10 @@ contract. Never invent or change the contract without asking.
 ## Common commands (poethepoet tasks in `pyproject.toml`; they work in PowerShell)
 ```sh
 uv sync              # install everything from uv.lock
-uv run poe refresh   # generate -> build -> test
+uv run poe refresh   # generate -> build -> reconcile -> test
 uv run poe generate  # regenerate synthetic data (extra args pass through: --seed 1)
 uv run poe build     # dbt build (models + tests); extra args pass through: --select fct_orders
+uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table, exit 1 on mismatch
 uv run poe test      # pytest (generator + reconciliation; needs a built warehouse)
 uv run poe docs      # dbt docs generate --static -> data_pipeline/dbt/target/static_index.html
 uv run poe peek      # raw event counts by event_name

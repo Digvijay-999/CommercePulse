@@ -21,9 +21,10 @@ These commands work in PowerShell, from anywhere inside the repo.
 
 ```sh
 uv sync              # install Python 3.12 + packages (from uv.lock)
-uv run poe refresh   # generate data -> build + test dbt models -> run pytest (all three below)
+uv run poe refresh   # generate data -> build + test dbt models -> reconcile -> run pytest
 uv run poe generate  # write data/raw/synthetic/*.parquet + manifest.json
 uv run poe build     # dbt build: models + tests into data/warehouse/synthetic.duckdb
+uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table (exit code 1 on a mismatch)
 uv run poe test      # pytest: generator tests + raw-vs-warehouse reconciliation
 uv run poe docs      # dbt docs -> open data_pipeline/dbt/target/static_index.html in a browser
 uv run poe peek      # raw event counts by event_name
@@ -43,6 +44,7 @@ Each source has its own raw folder and its own DuckDB file. They never mix.
 |---|---|
 | `data_pipeline/bootstrap/` | Synthetic data generator |
 | `data_pipeline/dbt/` | dbt project (DuckDB): staging → intermediate → marts/core facts |
+| `data_pipeline/checks/` | `reconcile.py`: manifest -> raw -> staging -> intermediate -> facts -> marts |
 | `data_pipeline/scripts/` | Small helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, reconciliation) |
 | `docs/` | Brief, data dictionary, metric definitions, learning log |

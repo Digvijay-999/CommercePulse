@@ -25,6 +25,7 @@ testpaths = ["data_pipeline/tests"]
 generate = { cmd = "python data_pipeline/bootstrap/generate_synthetic.py", help = "Write synthetic raw data to data/raw/synthetic/" }
 build = { cmd = "dbt build --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Build and test all dbt models" }
 test = { cmd = "pytest", help = "Run the Python tests" }
-refresh = { sequence = ["generate", "build", "test"], help = "generate -> build -> test" }
+reconcile = { cmd = "python data_pipeline/checks/reconcile.py", help = "Check counts and revenue at every layer (manifest -> raw -> ... -> marts)" }
+refresh = { sequence = ["generate", "build", "reconcile", "test"], help = "generate -> build -> reconcile -> test" }
 docs = { cmd = "dbt docs generate --static --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Write dbt docs to data_pipeline/dbt/target/static_index.html (open it in a browser)" }
 peek = { cmd = "python data_pipeline/scripts/peek.py", help = "Print raw event counts by event_name" }
