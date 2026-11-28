@@ -231,3 +231,139 @@ My explanation:
    which one do we keep?
 4. A purchase arrives without a `transaction_id`. What `order_id` does it get, and why don't we
    just drop it?
+
+## Phase 3: Quality checks and marts
+
+### Window functions (ROW_NUMBER, LAG, MIN() OVER)
+
+A normal `group by` squashes many rows into one. A **window function** keeps every row and adds a
+value computed from a group of rows *around* it (its "window"). `over (partition by …)` says
+which rows form the group; `order by` inside it says in which order to look at them.
+
+Example: one user's orders.
+
+| order | order_date | `row_number()` | `lag(order_date)` | `min(order_date)` |
+|---|---|---|---|---|
+| o1 | 15 May | 1 | null | 15 May |
+| o2 | 3 Jun | 2 | 15 May | 15 May |
+| o3 | 20 Jul | 3 | 3 Jun | 15 May |
+
+(each with `over (partition by user_id order by order_date)`, except `min`, which only needs
+`partition by user_id`)
+
+- **`ROW_NUMBER()`** numbers the rows 1, 2, 3… inside each group. We use it to keep one copy of a
+  duplicated event (Phase 2) and to find a buyer's first order (`order_number = 1`) in
+  `mart_purchase_cohorts`.
+- **`LAG(x)`** gives `x` from the *previous* row in the group (null for the first). It answers
+  "compared with last time?", e.g. days since the previous order: `order_date - lag(order_date)`.
+  We don't need it in a model yet, but it's the standard tool for "time between steps".
+- **`MIN(x) OVER (partition by …)`** writes the group's minimum on *every* row. In
+  `mart_purchase_cohorts` it puts the user's first order date next to each of their orders, so
+  each order can say "I'm 2 months after your first one".
+
+My explanation:
+
+### Strictly ordered funnel
+
+A funnel counts how far sessions get: view a product → add to cart → start checkout → buy. Our
+rule: **a step counts only if it happens strictly after the previous step**, in the same session.
+
+| Session | Events in time order | Reaches |
+|---|---|---|
+| A | view, cart, checkout, purchase | all 4 steps |
+| B | view, **checkout**, **cart**, purchase | view and cart only |
+| C | checkout, cart, view | view only |
+| D | view at 10:00, cart at 10:00 (same moment) | view only |
+
+Session B is the interesting one: the cart comes after the view, so it counts. But the checkout
+happened *before* the cart, and no checkout comes after it, so the funnel stops at cart. B's
+purchase is still a real order with real money. It just didn't follow the funnel. That's why
+`mart_funnel.reached_purchase` (4,585) is a bit lower than converted sessions (4,598). The
+difference (13) is exactly the planted out-of-order sessions that bought something, and
+`quality_summary` shows it as `funnel_purchase_gap`.
+
+`int_session_funnel.sql` finds each step as "the first event of this kind **after** the previous
+step's time" (`event_timestamp > prev.view_at`). The `>` (not `>=`) is what makes equal timestamps
+not count. We proved the unit test catches it: changing `>` to `>=` makes it fail.
+
+My explanation:
+
+### Cohorts and incomplete windows
+
+A **cohort** is a group of people who started at the same time. Ours: buyers grouped by the
+month of their first order. Then we ask: of May's 725 new buyers, how many bought again in
+June (month 1), July (month 2)…?
+
+The trap is the **edge of the data**. Our data ends on 27 October. October isn't over, so we can't
+know yet how many people will buy in October. If we showed "May cohort, month 5 (October): 2%",
+it would look like people stopped buying, when really we just haven't seen the rest of the
+month. So a cell is **complete** only if the *last day* of its month is inside the data. Incomplete
+cells get `repeat_buyers = null`, not 0, and the dashboard will hatch them. A real 0 ("we watched
+the whole month and nobody came back") and an unknown are different things. Mixing them up is a
+classic analytics bug.
+
+With our data, 10 of the 30 cohort cells are complete: May months 1–4, June 1–3, July 1–2 and
+August 1.
+
+My explanation:
+
+### Additive vs non-additive metrics
+
+A metric is **additive** if you can add up the parts to get the whole. Revenue is additive:
+June's revenue + July's revenue = June–July revenue. Orders and sessions too, because every
+session belongs to exactly one day.
+
+Two kinds of numbers are **not** additive:
+
+- **Distinct counts.** 500 users on Monday and 500 on Tuesday doesn't mean 1,000 users: someone who
+  came on both days is one person. So no mart stores users. The API counts
+  `count(distinct user_id)` on `fct_sessions` over the whole filter in one go.
+- **Rates.** Day 1: 1 order out of 10 sessions (10%). Day 2: 10 orders out of 1,000 sessions (1%).
+  The average of the rates is 5.5%, but the real rate is 11 / 1,010 = **1.1%**. So the marts store
+  only the numerator and denominator (`converted_sessions`, `sessions`), and the API sums both
+  *before* dividing.
+
+My explanation:
+
+### Warn vs error
+
+Not every problem should stop the pipeline.
+
+- **Error** = *our* bug. Two rows for the same order in `fct_orders`, an item without an order, a
+  row count that doesn't match the manifest. If that happens, the numbers are wrong, so the build
+  must fail loudly.
+- **Warn** = a known quirk of the *source* data that we handle on purpose: 25 duplicate events, 20
+  events without a session id, 30 unknown event names, and so on. Crashing on those would mean
+  the pipeline never runs on real data. Instead we count them and show them.
+
+`quality_summary` lists both kinds, one row per check. It also catches the sneaky case: if a
+tolerated check finds a *different* number than the manifest says was planted (say 19 duplicates
+instead of 25), our detection is broken, so its status becomes `fail` and the build stops.
+
+My explanation:
+
+### Reconciliation
+
+**Reconciliation** means checking the same number in two independent ways and making sure they
+agree, like checking your bank app against your receipts. `reconcile.py` follows the data down
+every layer: manifest → raw Parquet → staging → intermediate → facts → marts. At each layer it
+compares counts and revenue with numbers computed straight from the raw files by separate,
+hand-written SQL that never touches a dbt model.
+
+If a layer loses or doubles rows (a bad join, a wrong filter), its line turns `FAIL` and the
+script exits with code 1, which stops `uv run poe refresh`. Expected differences, like the funnel
+gap, are written into the expectation ("converted sessions − 13"), so a correct gap passes and a
+wrong one fails.
+
+My explanation:
+
+### Check yourself
+
+1. A session has `view_item` at 9:00, `begin_checkout` at 9:01 and `add_to_cart` at 9:02. Which
+   funnel steps does it reach, and why?
+2. The data ends on 27 October. Why is the May cohort's month 5 shown as incomplete (empty)
+   instead of as its real count so far?
+3. Monday has 1 order from 10 sessions, Tuesday 10 orders from 1,000 sessions. What is the
+   conversion rate for both days together, and why can't you average 10% and 1%?
+4. `quality_summary` finds 25 duplicate events, and the manifest planted 25. Is that a `pass`, a
+   `warn` or a `fail`? What if it found 24?
