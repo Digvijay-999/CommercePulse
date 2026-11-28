@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: int_events_flagged
+    columns:
+      - name: row_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["kept", "duplicate_event_id", "missing_user_id", "missing_session_id", "unknown_event_name"]
+
+  - name: int_session_events

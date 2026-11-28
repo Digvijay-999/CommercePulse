@@ -8,7 +8,7 @@ flags:
 
 models:
   commercepulse:
-    staging:
-      # Tables, not views: a view only stores the relative path to the Parquet file, which breaks
-      # when the database is opened from another folder (for example by the API in a later phase).
-      +materialized: table
+    # Every model is a table, not a view: a view over staging would end up reading the Parquet files
+    # through their relative path, which breaks when the database is opened from another folder
+    # (for example by the API in a later phase).
+    +materialized: table
