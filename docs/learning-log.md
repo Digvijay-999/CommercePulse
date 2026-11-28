@@ -101,3 +101,133 @@ My explanation:
   can't pass or fail by luck.
 
 My explanation:
+
+## Phase 2: Core data modeling
+
+### Grain
+
+The **grain** of a table is the answer to "what is ONE row?". Say it in one sentence, starting
+with "One row per …":
+
+- `fct_sessions`: one row per session (a `user_id` + `session_id` pair).
+- `fct_orders`: one row per order.
+- `fct_order_items`: one row per item in an order.
+
+Knowing the grain tells you how to count. `count(*)` on `fct_orders` *is* the number of orders,
+because each row is one order. `count(*)` on `fct_order_items` is the number of items, not orders.
+That's why every model's description in our dbt docs starts with its grain.
+
+My explanation:
+
+### Fact table
+
+A **fact table** stores things that *happened*, one row per happening, with the numbers you
+want to add up (revenue, quantity, event counts) plus the details you want to slice by (date,
+device, channel). Our three facts are built in layers:
+
+```
+raw Parquet → staging (clean shape) → intermediate (remove bad rows) → facts (one row per session / order / item)
+```
+
+Facts are the tables metrics come from. Raw events are too messy (duplicates, missing ids) to
+count directly.
+
+My explanation:
+
+### Why joins can multiply rows
+
+A join puts a row from table A next to **every** matching row from table B. If one order has
+two items, the order appears **twice** after the join. Tiny example with 2 orders:
+
+`fct_orders`
+
+| order_id | purchase_revenue |
+|---|---|
+| A | 30 |
+| B | 50 |
+
+`fct_order_items`
+
+| order_id | item | item_revenue |
+|---|---|---|
+| A | hat | 10 |
+| A | mug | 20 |
+| B | lamp | 50 |
+
+`fct_orders join fct_order_items using (order_id)`:
+
+| order_id | purchase_revenue | item | item_revenue |
+|---|---|---|---|
+| A | **30** | hat | 10 |
+| A | **30** | mug | 20 |
+| B | 50 | lamp | 50 |
+
+The real revenue is 30 + 50 = **80**. But `sum(purchase_revenue)` after the join gives
+30 + 30 + 50 = **110**: order A was counted twice. This is called **fan-out**. The fix: sum
+order revenue from `fct_orders` alone (80), or item revenue from `fct_order_items` alone (80).
+Never add those two together either (80 + 80 = 160, also wrong). Our dbt test
+`assert_order_revenue_equals_item_revenue` joins them on purpose, but then groups back to one
+row per order before comparing.
+
+My explanation:
+
+### ROW_NUMBER deduplication
+
+`row_number() over (partition by event_id order by event_timestamp)` numbers the rows **inside
+each group of the same event_id**: 1, 2, 3… It doesn't remove anything by itself:
+
+| event_id | event_timestamp | copy_number |
+|---|---|---|
+| evt_1 | 10:00 | 1 |
+| evt_1 | 10:00 | 2 ← duplicate |
+| evt_2 | 10:05 | 1 |
+
+- `partition by event_id` = "start counting again for each event_id".
+- `order by event_timestamp` = "which row is number 1".
+
+Then "keep only `copy_number = 1`" leaves exactly one copy of every event. We don't delete the
+others. `int_events_flagged` labels them `duplicate_event_id`, so we can count them (25) and
+nothing disappears silently. `int_session_events` then keeps only the rows labelled `kept`.
+
+My explanation:
+
+### CTEs (`with … as`)
+
+A **CTE** (common table expression) is a named step inside one query:
+
+```sql
+with purchases as (
+    select * from int_session_events where event_name = 'purchase'
+)
+select count(*) from purchases
+```
+
+`purchases` exists only while this query runs. CTEs let you write a long query as small steps
+that read top to bottom, each with a name that says what it holds. `fct_orders.sql` and the
+funnel SQL in `docs/metric-definitions.md` are built this way.
+
+My explanation:
+
+### Fallback order IDs
+
+An order is identified by its `transaction_id`. But 10 planted purchases lost theirs. They are
+still real orders with real money, so dropping them would make revenue too low. Instead each
+one gets a **fallback id** made from something that *is* unique: its own event id
+(`fallback_evt_000014726`). `is_fallback_order_id = true` marks them, so you can always see and
+count them (exactly 10). The prefix `fallback_` can never be confused with a real `txn_…` id.
+
+And because duplicate events are removed *before* orders are built, the 5 duplicated purchases
+don't become extra orders: same event_id → one copy → one order.
+
+My explanation:
+
+### Check yourself
+
+1. `fct_sessions` has 60,000 rows. What does one row mean, and why is `count(*)` on it the
+   number of sessions?
+2. You join 2 orders to their 5 items and run `sum(purchase_revenue)`. How many rows does the
+   join have, and why is the sum wrong?
+3. Two identical rows both have `event_id = evt_7`. What `copy_number` does each one get, and
+   which one do we keep?
+4. A purchase arrives without a `transaction_id`. What `order_id` does it get, and why don't we
+   just drop it?
