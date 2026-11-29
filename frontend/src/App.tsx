@@ -1,5 +1,6 @@
 // The layout around every page: header, navigation, filters, then the current page (<Outlet />).
 import { NavLink, Outlet, useSearchParams } from "react-router";
+import { FilterBar } from "./components/FilterBar";
 import { Header } from "./components/Header";
 import { globalSearch } from "./lib/filters";
 
@@ -27,6 +28,7 @@ export function App() {
         ))}
       </nav>
       <main>
+        <FilterBar />
         <Outlet />
       </main>
     </>
