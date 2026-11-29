@@ -131,6 +131,7 @@ th button { border: 0; background: none; padding: 0; color: inherit; font-weight
   background: repeating-linear-gradient(45deg, transparent 0 6px, var(--hatch) 6px 8px);
   color: var(--text-2); font-size: 0.75rem; font-style: italic;
 }
+.cohorts td.incomplete span { background: var(--surface); padding: 0.05rem 0.3rem; border-radius: 3px; }
 .legend { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; font-size: 0.8rem; color: var(--text-2); margin-top: 0.75rem; }
 .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .swatch { display: inline-block; width: 1.4rem; height: 0.9rem; border: 1px solid var(--border); border-radius: 3px; }

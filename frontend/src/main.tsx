@@ -3,7 +3,14 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { ApiError } from "./api/client";
-import { App, PAGES } from "./App";
+import { App } from "./App";
+import { Channels } from "./pages/Channels";
+import { Cohorts } from "./pages/Cohorts";
+import { Experiment } from "./pages/Experiment";
+import { Funnel } from "./pages/Funnel";
+import { Overview } from "./pages/Overview";
+import { Products } from "./pages/Products";
+import { Quality } from "./pages/Quality";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -16,19 +23,19 @@ const queryClient = new QueryClient({
   },
 });
 
-function Placeholder({ label }: { label: string }) {
-  return <h1>{label}</h1>;
-}
-
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
           <Route element={<App />}>
-            {PAGES.map((p) => (
-              <Route key={p.path} path={p.path} element={<Placeholder label={p.label} />} />
-            ))}
+            <Route index element={<Overview />} />
+            <Route path="funnel" element={<Funnel />} />
+            <Route path="cohorts" element={<Cohorts />} />
+            <Route path="products" element={<Products />} />
+            <Route path="channels" element={<Channels />} />
+            <Route path="quality" element={<Quality />} />
+            <Route path="experiment" element={<Experiment />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
