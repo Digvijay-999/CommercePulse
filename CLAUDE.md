@@ -22,7 +22,11 @@ contract. Never invent or change the contract without asking.
   One DuckDB file per source. Sources never mix.
 - Deliberately invalid synthetic rows are kept in staging. dbt tests that they would break use
   `severity: warn`; `quality_summary` counts them against the manifest (a wrong count fails the build).
-- Not yet: Docker, Makefile, frontend.
+- Not yet: Docker, Makefile.
+- Frontend: Vite + React + TypeScript (strict) in `frontend/`, npm (commit `package-lock.json`). TanStack Query,
+  Recharts, React Router, plain CSS (`src/index.css`). Data only from the API. Every request goes through
+  `paramsFor()` (`src/api/params.ts`) so an endpoint never gets a parameter it would 422 on.
+  TypeScript stays on 5.x: openapi-typescript (`npm run gen:api`) needs TypeScript's JS API, which TS 7 dropped.
 - API: FastAPI in `backend/app/`, read-only DuckDB, one connection per request. `METRIC_VERSION` lives in
   `backend/app/config.py` (a test checks it equals `docs/metric-definitions.md`). Unknown query params → 422.
 
@@ -44,6 +48,7 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/tests/` | pytest tests (generator, raw-vs-warehouse reconciliation) |
 | `backend/app/` | FastAPI app: `config.py`, `db.py`, `filters.py` (shared filters + warehouse checks), `schemas.py`, `routes.py` (9 endpoints + SQL), `main.py` |
 | `backend/tests/` | API tests (pytest + TestClient; need a built warehouse) |
+| `frontend/` | Dashboard: `src/api/` (`schema.d.ts` generated, `client.ts`, `params.ts`, `useApi.ts`), `src/lib/` (format, URL filters, KPI definitions), `src/components/`, `src/pages/`; tests next to the code (`*.test.ts(x)`) |
 | `docs/` | `project-brief.md`, `data-dictionary.md`, `metric-definitions.md`, `learning-log.md` |
 | `data/` | Generated, gitignored: `raw/<source>/`, `warehouse/<source>.duckdb` |
 
@@ -57,7 +62,9 @@ uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table, exit 1 
 uv run poe test      # pytest (generator + reconciliation + API; needs a built warehouse)
 uv run poe api       # uvicorn with reload on http://localhost:8000 (/docs)
 uv run poe docs      # dbt docs generate --static -> data_pipeline/dbt/target/static_index.html
+uv run poe web       # dashboard dev server on http://localhost:5173 (needs `npm install` in frontend/ once)
 uv run poe peek      # raw event counts by event_name
+# in frontend/: npm run build | npm test | npm run gen:api (API running)
 ```
 poe always runs tasks from the repo root. Plain `dbt` also works from `data_pipeline/dbt` (that's how the
 VS Code extension runs it): `profiles.yml` and `_sources.yml` build their paths from `flags.PROFILES_DIR`

@@ -5,13 +5,14 @@ add-to-carts, checkouts, purchases) into tested, trustworthy business metrics.
 
 ```
 synthetic events (Python + NumPy) → Parquet + manifest.json → DuckDB + dbt models and tests
-→ read-only FastAPI → (later phase) React dashboard
+→ read-only FastAPI → React dashboard
 ```
 
 The full plan is in [docs/project-brief.md](docs/project-brief.md). Column meanings are in
 [docs/data-dictionary.md](docs/data-dictionary.md).
 
-**Status:** Phase 4 (read-only API): FastAPI serves the tested marts under `/api/v1` with validated
+**Status:** Phase 5 (dashboard): a React + TypeScript dashboard in `frontend/` shows every view, driven
+only by the API. Phase 4 (read-only API): FastAPI serves the tested marts under `/api/v1` with validated
 filters; tests prove every number equals independent SQL. Phase 3 built the marts
 ([docs/metric-definitions.md](docs/metric-definitions.md)), `quality_summary` and reconciliation.
 
@@ -28,6 +29,7 @@ uv run poe build     # dbt build: models + tests into data/warehouse/synthetic.d
 uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table (exit code 1 on a mismatch)
 uv run poe test      # pytest: generator, raw-vs-warehouse reconciliation, API tests
 uv run poe api       # start the API on http://localhost:8000 (interactive docs: /docs)
+uv run poe web       # start the dashboard on http://localhost:5173 (see below)
 uv run poe docs      # dbt docs -> open data_pipeline/dbt/target/static_index.html in a browser
 uv run poe peek      # raw event counts by event_name
 uv run poe           # list all tasks
@@ -44,6 +46,42 @@ Plain `dbt` works from the repo root (`uv run dbt test --project-dir data_pipeli
 or from `data_pipeline/dbt` (`uv run dbt test`): the paths in `profiles.yml` and `_sources.yml` start from
 the folder that holds `profiles.yml`, not from the folder you are in. `.vscode/settings.json` points the
 Power User for dbt extension at the `.venv` Python and that `profiles.yml`.
+
+## How to run the dashboard
+
+You need [Node.js](https://nodejs.org/) 20.19+ or 22.12+ (checked with 24.21). Once, install the frontend packages:
+
+```sh
+cd frontend
+npm install
+cd ..
+```
+
+Then use **two terminals** (both from the repo root, after `uv run poe refresh` built a warehouse):
+
+```sh
+# terminal 1: the API
+uv run poe api
+# terminal 2: the dashboard
+uv run poe web
+```
+
+Open http://localhost:5173. The filters (dates, device, channel, and on Products also category, sort and page)
+are in the URL, so copying the link shares the exact view. The header always shows the source.
+
+Frontend commands (run inside `frontend/`):
+
+```sh
+npm run dev      # same as `uv run poe web`
+npm run build    # type-check (strict TypeScript) + production build into frontend/dist
+npm test         # Vitest + React Testing Library
+npm run gen:api  # regenerate src/api/schema.d.ts from http://localhost:8000/openapi.json (API must be running)
+```
+
+Run `npm run gen:api` after changing the API's responses or parameters, then `npm run build`: TypeScript points at
+every place the dashboard no longer matches. The API URL comes from `VITE_API_BASE_URL` (default
+`http://localhost:8000`; copy `frontend/.env.example` to `frontend/.env.local` to change it). The API only allows
+browser calls from `http://localhost:5173` (CORS).
 
 ## API
 
@@ -88,5 +126,5 @@ Read-only, under `http://localhost:8000/api/v1`. Start it with `uv run poe api` 
 | `backend/app/` | FastAPI app: `config`, `db` (read-only connection), `filters`, `schemas`, `routes`, `main` |
 | `backend/tests/` | API tests (numbers vs independent SQL, 422s, read-only, 503) |
 | `docs/` | Brief, data dictionary, metric definitions, learning log |
-| `frontend/` | Empty until Phase 5 |
+| `frontend/` | React dashboard: `src/api` (generated types, fetch helper, `paramsFor`), `src/pages`, `src/components` |
 | `data/` | Generated files (not committed) |

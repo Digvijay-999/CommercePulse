@@ -38,4 +38,6 @@ reconcile = { cmd = "python data_pipeline/checks/reconcile.py", help = "Check co
 refresh = { sequence = ["generate", "build", "reconcile", "test"], help = "generate -> build -> reconcile -> test" }
 docs = { cmd = "dbt docs generate --static --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Write dbt docs to data_pipeline/dbt/target/static_index.html (open it in a browser)" }
 api = { cmd = "uvicorn app.main:app --app-dir backend --reload --reload-dir backend --port 8000", help = "Start the read-only API on http://localhost:8000 (docs: /docs), reloads on code changes" }
+# Runs Vite through `node` because poe can't start `npm` on Windows (there it's npm.cmd, a script, not a program).
+web = { cmd = "node frontend/node_modules/vite/bin/vite.js frontend", help = "Start the dashboard on http://localhost:5173 (needs `npm install` in frontend/ once, and `poe api` running)" }
 peek = { cmd = "python data_pipeline/scripts/peek.py", help = "Print raw event counts by event_name" }
