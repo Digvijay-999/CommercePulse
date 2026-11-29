@@ -512,3 +512,144 @@ My explanation:
    than silently ignoring `category`?
 4. `dbt build` is running and holds the warehouse file. What does `/api/v1/health/ready` answer,
    and why do short, per-request connections make this rare?
+
+## Phase 5: Dashboard
+
+### Components and props
+
+A **component** is a function that returns what should be on screen. In plain JavaScript you'd write
+a function that builds HTML with `document.createElement` and `appendChild`. In React you return
+HTML-like code (JSX) and React builds and updates the page for you.
+
+```tsx
+// plain JS:  function kpiCard(label, value) { const div = document.createElement("div"); ... return div; }
+function KpiCard({ label, value, definition }: { label: string; value: string; definition: string }) {
+  return <div className="kpi"><dt>{label}</dt><dd>{value}</dd></div>;
+}
+// used like an HTML tag:
+<KpiCard label="Orders" value="4,598" definition="Distinct orders…" />
+```
+
+**Props** are the function's arguments, written like HTML attributes. The `{ label: string; … }`
+part is TypeScript: it says which props exist and what type each has. Forget one or pass a number
+where a string belongs, and `npm run build` stops with an error before anything reaches a browser.
+
+Our components: `Header`, `FilterBar`, `KpiCard`, `CohortMatrix`, and `Panel`, which every chart and
+table sits in. `Panel` shows "Loading…", the error, or "No data" itself, and only calls the page's
+code once the data is really there, so no page can forget a state.
+
+My explanation:
+
+### State and hooks
+
+**State** is a value that, when it changes, makes React draw the component again. In plain JS you'd
+change a variable and then update the DOM by hand. In React you call the setter and React redraws.
+
+```tsx
+const [measure, setMeasure] = useState("sessions");    // Overview: which line the trend shows
+<select value={measure} onChange={(e) => setMeasure(e.target.value)}> … </select>
+```
+
+Functions whose names start with `use` are **hooks**: React's way of giving a component memory or
+access to something outside it. We use `useState` (local memory), `useSearchParams` (the URL), `useId`
+(unique ids for `aria-` links) and `useQuery` (data from the API). Rule: call hooks at the top of a
+component, never inside an `if`, because React tells them apart by their order.
+
+My explanation:
+
+### TanStack Query and caching
+
+Plain JS would be `fetch(url).then(r => r.json()).then(draw)`, plus your own loading flag, error
+handling, retries, and a check that an old answer doesn't overwrite a newer one. TanStack Query does
+all of that:
+
+```tsx
+useQuery({ queryKey: ["/api/v1/overview", { device: "mobile" }], queryFn: () => apiGet(...) })
+// gives you: isPending, isError, error, data
+```
+
+The **query key** is the cache's label. Same key = same data, so the Header and the FilterBar both
+ask for `/metadata` and only one request goes out. Our key holds the exact parameters, so changing a
+filter makes a new key (new request), and switching back to an earlier filter shows the cached answer
+instantly. `staleTime: 60_000` reuses an answer for a minute (the warehouse only changes on a refresh).
+A 422 isn't retried (asking again gives the same "bad filter"), but a 503 or a network error is.
+
+My explanation:
+
+### URL state
+
+The global filters are not React state. They live in the URL:
+`/channels?start_date=2026-06-01&device=mobile`. Every view reads its filters from there
+(`useSearchParams`, which is like `new URLSearchParams(location.search)`), and changing a filter just
+rewrites the URL. That gives three things for free: copying the link shares the exact view, the back
+button undoes a filter change, and every page always agrees on the filters, because there's only one
+place they are stored. The navigation links carry the four global filters to the next page.
+
+The API answers **422 to any parameter it doesn't know**, so `paramsFor()` in `src/api/params.ts` keeps
+only what each endpoint accepts: `category`, `page` and `sort` only go to `/products`, and `/metadata`
+gets nothing. Every request goes through it, and a test checks the rule.
+
+My explanation:
+
+### Typed API clients
+
+`npm run gen:api` reads the API's `/openapi.json` (the same description that powers `/docs`) and writes
+`src/api/schema.d.ts`: TypeScript types for every endpoint's parameters and answers. Nobody types them
+by hand. `apiGet("/api/v1/overview")` then knows the answer has `kpis.revenue: number` and
+`kpis.average_order_value: number | null`.
+
+Why it matters: if the backend renames a field, you rerun `gen:api` and `npm run build` lists every
+line that used the old name, before any user sees a blank card. The table in `params.ts` is checked the
+same way (`satisfies`): listing a parameter the backend doesn't accept is a build error. The one helper
+`apiGet` turns HTTP errors into readable messages: 422 → "Invalid filter." plus the API's reason,
+503 → "Data is refreshing, try again shortly."
+
+My explanation:
+
+### Charts and accessibility
+
+Recharts draws charts from an array of objects: `<LineChart data={daily_trend}><Line dataKey="sessions"/>`.
+Each chart shows **one measure on one axis**. Sessions (~700 a day) and revenue (~$2,000 a day) on one
+axis would flatten one of them, so the trend has a "Measure" picker instead. Single-series charts use one
+blue; the cohort heatmap uses a light-to-dark blue scale.
+
+Accessibility means everyone can use it, including with a screen reader or only a keyboard:
+- Every chart is wrapped in `role="img"` with an `aria-label` that says what it shows (the bar charts list
+  their values), and every table has an `aria-label`. Funnel and channels also show the numbers as a table.
+- KPI definitions are on an (i) **button**, so they open on keyboard focus too, not only on hover, and
+  `aria-describedby` makes a screen reader read them.
+- Meaning is never color alone: statuses say "✓ pass" / "⚠ warn"; incomplete cohort cells are hatched
+  **and** say "not observable yet", with no number in them, so they can't be read as 0%.
+- Loading says `role="status"`, errors `role="alert"`, so screen readers announce them.
+
+My explanation:
+
+### Frontend testing
+
+**Vitest** runs tests (like pytest), **React Testing Library** draws a component into a fake browser page
+(jsdom) and lets the test look for text the way a user would:
+
+```tsx
+render(<CohortMatrix cells={cells} />);
+expect(screen.getAllByTestId("cohort-cell")[2]).toHaveTextContent("not observable yet");
+```
+
+Our tests (`npm test`): formatting (USD with 2 decimals, fractions as %, null as "–" and never 0), the
+`paramsFor` rule, an incomplete cohort cell never showing a number, `Panel`'s loading / empty / 503 states,
+and that the tooltip definitions were copied from the current `metric-definitions.md` version. As in
+Phase 4, we broke things on purpose (an old version number) to see the test fail.
+
+Tests don't call the API; the spot-checks (screen = API = SQL) and the Phase 4 pytest suite cover the numbers.
+
+My explanation:
+
+### Check yourself
+
+1. A user picks device = mobile on Overview, then clicks "Products". Which file decides that `device`
+   is sent to `/products` but `category` is never sent to `/overview`, and what would the API answer if it was?
+2. You go from "All devices" to "mobile" and back to "All devices". Why does the second "All devices" appear
+   instantly without a new request?
+3. The backend renames `average_order_value` to `aov`. What two commands show you every place in the
+   dashboard that must change?
+4. Why does an incomplete cohort cell say "not observable yet" instead of showing "0.00%", and how does the
+   test catch it if someone breaks that?
