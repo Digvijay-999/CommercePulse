@@ -7,7 +7,7 @@ from enum import Enum
 from typing import Annotated, Literal
 
 import duckdb
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -47,7 +47,8 @@ class ProductFilters(Filters):
     """Filters for /products: the shared ones plus category, pagination and sorting."""
 
     category: str | None = Field(None, max_length=100, description="Product category. See /metadata.", examples=["Books"])
-    page: int = Field(1, ge=1, description="Page number, starting at 1.", examples=[1])
+    # le: keeps (page - 1) * page_size far below DuckDB's 64-bit OFFSET limit
+    page: int = Field(1, ge=1, le=100_000, description="Page number, starting at 1.", examples=[1])
     page_size: int = Field(25, ge=1, le=100, description="Rows per page (1 to 100).", examples=[25])
     sort: ProductSort = Field(ProductSort.revenue, description="Column to sort by (fixed list).", examples=["revenue"])
     order: Literal["asc", "desc"] = Field("desc", description="Sort direction.", examples=["desc"])
@@ -58,13 +59,17 @@ def warehouse_facts(con: duckdb.DuckDBPyConnection) -> dict:
     start, end, devices, channels = con.sql(
         """
         select min(report_date), max(report_date),
-               list(distinct device_category order by device_category),
-               list(distinct channel order by channel)
+               list(distinct device_category order by device_category) filter (where device_category is not null),
+               list(distinct channel order by channel) filter (where channel is not null)
         from mart_daily_performance
         """
     ).fetchone()
+    if start is None:
+        raise HTTPException(503, "Warehouse has no data (mart_daily_performance is empty). Run: uv run poe refresh")
     (categories,) = con.sql(
-        "select list(distinct item_category order by item_category) from mart_product_performance"
+        """select coalesce(list(distinct item_category order by item_category)
+                           filter (where item_category is not null), [])
+           from mart_product_performance"""
     ).fetchone()
     return {"start": start, "end": end, "devices": devices, "channels": channels, "categories": categories}
 

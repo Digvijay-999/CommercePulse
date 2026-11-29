@@ -63,6 +63,8 @@ Read-only, under `http://localhost:8000/api/v1`. Start it with `uv run poe api` 
 
 - Filters: `start_date`, `end_date` (YYYY-MM-DD, inside the coverage, default = all), `device`, `channel`;
   `category` on `/products` only. Allowed values come from the warehouse (see `/metadata`).
+  On `/cohorts` the dates pick cohorts (first-order month overlapping the range); each cohort's later
+  months are always shown up to the end of the data.
 - **Unknown query parameters return 422** (the filter model uses `extra="forbid"`). So the dashboard
   (Phase 5) must only send the filters each endpoint accepts: e.g. `category` only to `/products`.
 - Invalid input returns 422 with a readable `message`. A missing, half-built or locked warehouse returns 503.

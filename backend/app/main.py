@@ -41,8 +41,15 @@ def http_error(request: Request, exc: HTTPException) -> JSONResponse:
     return JSONResponse(_envelope(message=str(exc.detail), detail=exc.detail), status_code=exc.status_code)
 
 
-@app.exception_handler(duckdb.CatalogException)
-def missing_table(request: Request, exc: duckdb.CatalogException) -> JSONResponse:
-    # A table is missing: the warehouse is half-built or from an older phase.
+@app.exception_handler(duckdb.CatalogException)  # a table is missing
+@app.exception_handler(duckdb.BinderException)  # a column is missing
+def incomplete_warehouse(request: Request, exc: duckdb.Error) -> JSONResponse:
+    # The warehouse is half-built or from an older phase.
     message = f"Warehouse is incomplete, rebuild it with: uv run poe build ({exc})"
     return JSONResponse(_envelope(message=message, detail=message), status_code=503)
+
+
+@app.exception_handler(Exception)
+def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    # Last resort: a bug still answers JSON with the envelope instead of plain text (details stay in the server log).
+    return JSONResponse(_envelope(message="Internal server error", detail="Internal server error"), status_code=500)

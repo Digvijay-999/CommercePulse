@@ -108,32 +108,42 @@ def test_funnel_matches_session_level_sql(client, wh, q):
 
 # ---------- Cohorts ----------
 
+FIRST_ORDERS = """
+    select user_id,
+           date_trunc('month', arg_min(order_date, ordered_at))::date as cohort_month,
+           arg_min(device_category, ordered_at)                       as device
+    from fct_orders group by user_id
+"""
+
+
+def cohort_sql(wh):
+    """Independent cohort numbers from fct_orders: buyers per cohort month, repeat buyers per (cohort, month)."""
+    users = dict(wh.sql(f"select cohort_month::varchar, count(*) from ({FIRST_ORDERS}) group by 1").fetchall())
+    repeats = {(c, m): n for c, m, n in wh.sql(
+        f"""select f.cohort_month::varchar,
+                   date_diff('month', f.cohort_month, date_trunc('month', o.order_date)) as month_number,
+                   count(distinct o.user_id)
+            from fct_orders o join ({FIRST_ORDERS}) f using (user_id)
+            group by 1, 2 having month_number > 0"""
+    ).fetchall()}
+    return users, repeats
+
+
 def test_cohorts_match_order_level_sql(client, wh):
-    expected = wh.sql(
-        """
-        with firsts as (
-            select user_id, date_trunc('month', arg_min(order_date, ordered_at))::date as cohort_month
-            from fct_orders group by user_id
-        ),
-        repeats as (
-            select f.cohort_month, date_diff('month', f.cohort_month, date_trunc('month', o.order_date)) as month_number,
-                   count(distinct o.user_id) as repeat_buyers
-            from fct_orders o join firsts f using (user_id)
-            group by all
-        )
-        select f.cohort_month, count(*) as cohort_users, r.month_number, r.repeat_buyers
-        from firsts f join repeats r using (cohort_month)
-        where r.month_number > 0
-        group by f.cohort_month, r.month_number, r.repeat_buyers
-        """
-    ).fetchall()
-    cells = {(c["cohort_month"], c["month_number"]): c for c in get_ok(client, "/cohorts")["cells"]}
-    for cohort_month, cohort_users, month_number, repeat_buyers in expected:
-        cell = cells[(str(cohort_month), month_number)]
-        assert cell["cohort_users"] == cohort_users
-        if cell["is_complete"]:
-            assert cell["repeat_buyers"] == repeat_buyers
-            assert cell["repeat_rate"] == round(repeat_buyers / cohort_users, 4)
+    users, repeats = cohort_sql(wh)
+    cells = get_ok(client, "/cohorts")["cells"]
+    assert {c["cohort_month"] for c in cells} == set(users)
+    for c in cells:
+        assert c["cohort_users"] == users[c["cohort_month"]]
+        if c["is_complete"]:  # complete cells with nobody buying again must be a real 0
+            expected = repeats.get((c["cohort_month"], c["month_number"]), 0)
+            assert c["repeat_buyers"] == expected
+            assert c["repeat_rate"] == round(expected / c["cohort_users"], 4)
+
+
+def test_cohort_date_filter_selects_cohort_months(client):
+    cells = get_ok(client, "/cohorts", start_date="2026-06-15", end_date="2026-07-31")["cells"]
+    assert {c["cohort_month"] for c in cells} == {"2026-06-01", "2026-07-01"}
 
 
 def test_incomplete_cohort_cells_are_null_not_zero(client):
@@ -147,10 +157,7 @@ def test_incomplete_cohort_cells_are_null_not_zero(client):
 
 def test_cohort_filters_use_first_order_device(client, wh):
     expected = dict(wh.sql(
-        """select date_trunc('month', order_date)::date::varchar, count(*) from (
-               select arg_min(order_date, ordered_at) as order_date, arg_min(device_category, ordered_at) as device
-               from fct_orders group by user_id
-           ) where device = 'mobile' group by 1"""
+        f"select cohort_month::varchar, count(*) from ({FIRST_ORDERS}) where device = 'mobile' group by 1"
     ).fetchall())
     cells = get_ok(client, "/cohorts", device="mobile")["cells"]
     assert {c["cohort_month"]: c["cohort_users"] for c in cells if c["month_number"] == 1} == expected
@@ -193,6 +200,23 @@ def test_products_pagination_and_sorting(client, wh):
     assert get_ok(client, "/products", page=99)["items"] == []
     units = [i["units_sold"] for i in get_ok(client, "/products", sort="units_sold", order="asc", page_size=100)["items"]]
     assert units == sorted(units)
+    names = {r[0]: r[1] for r in wh.sql("select item_id, any_value(item_name) from fct_order_items group by 1").fetchall()}
+    items = get_ok(client, "/products", sort="item_name", order="asc", page_size=100)["items"]
+    assert [i["item_name"] for i in items] == sorted(i["item_name"] for i in items)
+    assert all(i["item_name"] == names[i["item_id"]] for i in items)
+
+
+def test_empty_result_gives_null_rates_not_zero(client, wh):
+    # A single day + device + channel with sessions but no orders (found in the data, not guessed).
+    day, device, channel = wh.sql(
+        """select s.session_date::varchar, s.device_category, s.channel from fct_sessions s
+           where not exists (select 1 from fct_orders o where o.order_date = s.session_date
+                             and o.device_category = s.device_category and o.channel = s.channel)
+           order by all limit 1"""
+    ).fetchone()
+    kpis = get_ok(client, "/overview", start_date=day, end_date=day, device=device, channel=channel)["kpis"]
+    assert kpis["orders"] == 0 and kpis["revenue"] == 0
+    assert kpis["average_order_value"] is None
 
 
 # ---------- Channels ----------
@@ -231,6 +255,7 @@ def test_channels_match_independent_sql(client, wh):
     ("/products", {"order": "sideways"}),
     ("/products", {"page_size": 101}),                                   # page_size too big
     ("/products", {"page": 0}),
+    ("/products", {"page": 10**18}),                                    # would overflow OFFSET
     ("/overview", {"device": "mobile' OR '1'='1"}),                      # injection-style filter
     ("/channels", {"channel": "Direct'; DROP TABLE fct_orders; --"}),
     ("/overview", {"category": "Books"}),                                # category only applies to /products
@@ -277,7 +302,8 @@ def test_missing_warehouse_returns_503(client, monkeypatch, tmp_path):
 
 
 def test_unopenable_warehouse_returns_503(client, monkeypatch, tmp_path):
-    # A writer holding the file (like a running dbt build) means the read-only open fails.
+    # Stand-in for a running dbt build: a writer in this process makes the read-only open fail. (A real build in
+    # another process fails with an IOException, also a duckdb.Error, so it takes the same path.)
     path = tmp_path / "busy.duckdb"
     writer = duckdb.connect(str(path))
     try:
@@ -345,3 +371,33 @@ def test_docs_list_every_endpoint(client):
     for p in paths.values():
         assert p["get"]["summary"] and p["get"]["description"]
     assert client.get("/docs").status_code == 200
+
+
+def test_old_or_empty_warehouse_returns_503(client, monkeypatch, tmp_path):
+    path = tmp_path / "old.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute("create table mart_daily_performance (x int)")  # table exists, columns don't
+    con.close()
+    monkeypatch.setattr(config, "WAREHOUSE_PATH", path)
+    assert client.get(API + "/overview").status_code == 503
+
+    path = tmp_path / "empty.duckdb"
+    con = duckdb.connect(str(path))
+    con.execute("create table mart_daily_performance (report_date date, device_category varchar, channel varchar)")
+    con.close()
+    monkeypatch.setattr(config, "WAREHOUSE_PATH", path)
+    r = client.get(API + "/metadata")
+    assert r.status_code == 503 and "no data" in r.json()["message"]
+
+
+def test_unexpected_error_still_has_envelope(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    bad = tmp_path / "manifest.json"
+    bad.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(config, "MANIFEST_PATH", bad)
+    r = TestClient(app, raise_server_exceptions=False).get(API + "/metadata")
+    assert r.status_code == 500
+    assert r.json()["source"] == config.SOURCE and r.json()["metric_version"] == config.METRIC_VERSION

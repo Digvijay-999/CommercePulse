@@ -15,6 +15,8 @@ if SOURCE not in ("synthetic", "ga4"):
 WAREHOUSE_PATH = Path(
     os.environ.get("COMMERCEPULSE_WAREHOUSE_PATH") or REPO_ROOT / "data" / "warehouse" / f"{SOURCE}.duckdb"
 )
+# shortcut: with COMMERCEPULSE_WAREHOUSE_PATH set, last_refresh still comes from this source's default manifest;
+# add a COMMERCEPULSE_MANIFEST_PATH setting if warehouses are ever served from elsewhere.
 MANIFEST_PATH = REPO_ROOT / "data" / "raw" / SOURCE / "manifest.json"
 
 # Only the Vite dev server may call the API from a browser.
