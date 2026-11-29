@@ -367,3 +367,148 @@ My explanation:
    conversion rate for both days together, and why can't you average 10% and 1%?
 4. `quality_summary` finds 25 duplicate events, and the manifest planted 25. Is that a `pass`, a
    `warn` or a `fail`? What if it found 24?
+
+## Phase 4: Read-only API
+
+### FastAPI vs Express
+
+FastAPI is Python's version of what Express does in Node: it listens for HTTP requests and calls
+your function for each path. The big difference: in FastAPI you **declare** what a request must
+look like (with Python type hints), and FastAPI checks it for you before your function runs.
+
+| Express (Node) | FastAPI (Python) |
+|---|---|
+| `app.get("/api/v1/funnel", (req, res) => …)` | `@router.get("/funnel")` above a function |
+| `express.Router()` + `app.use("/api/v1", router)` | `APIRouter()` + `app.include_router(router, prefix="/api/v1")` |
+| `req.query.device` (always a string, you check it) | a typed field `device: str \| None`, already checked |
+| middleware that opens a DB connection and closes it | a dependency with `yield` (`get_db` in `db.py`) |
+| `res.json({...})` | `return {...}`; the `response_model` shapes and documents it |
+| `app.use(errorHandler)` | `@app.exception_handler(...)` in `main.py` |
+| `node server.js` / `nodemon` | `uvicorn` / `uvicorn --reload` (`uv run poe api`) |
+| Swagger needs extra packages | `/docs` is built in, made from the same type hints |
+
+Our endpoints are plain `def`, not `async def`, because DuckDB waits on the disk ("blocking").
+FastAPI runs plain `def` endpoints in a thread pool, so one slow query doesn't freeze everyone.
+
+My explanation:
+
+### Pydantic validation
+
+**Pydantic** turns "a bag of strings from the URL" into a checked Python object. In
+`filters.py`, `Filters` says: `start_date` is a date, `page_size` is a whole number from 1 to
+100, `sort` must be one of five words. If any rule fails, your function never runs.
+
+We validate in two steps:
+
+1. **Shape** (Pydantic, no database): is `2026-13-01` a real date? Is `page_size` ≤ 100? Is
+   `start_date` ≤ `end_date`? Is every parameter one we know (`extra="forbid"`)?
+2. **Values the data decides** (`check_against_warehouse`): is the date inside the data's coverage?
+   Is `phone` a device the warehouse actually has? The allowed lists come from the warehouse, not
+   from a list we typed, so a new channel in the data is allowed automatically.
+
+Both steps answer the same way, so the dashboard has only one error format to handle.
+
+My explanation:
+
+### Query parameters and 422
+
+In `/api/v1/products?category=Books&page=2`, everything after `?` is a **query parameter**. They
+arrive as text, and anyone can type anything there. **422 Unprocessable Content** means "I
+understood your request, but these values are not acceptable". Our 422 answer has a readable
+`message` (`query.device: 'phone' is not allowed. Allowed: desktop, mobile, tablet`) and a
+`detail` list the frontend can read field by field.
+
+Compare: **404** = no such path, **422** = bad values, **503** = the API is fine but the warehouse
+isn't available right now (missing, half-built, or locked by a build).
+
+My explanation:
+
+### Parameterized queries and SQL injection
+
+**SQL injection** happens when user text is glued into a SQL string. If the code did
+`f"... order by {sort}"` and someone sent `sort=revenue; DROP TABLE x`, the database would
+receive two commands, and the second deletes a table.
+
+We never glue user text into SQL:
+
+- Values travel **separately** from the SQL, as parameters: `where device_category = $device`.
+  DuckDB treats `$device` as a value, never as SQL. So `mobile' OR '1'='1` would just be a strange
+  device name that matches nothing (and validation rejects it with 422 before any SQL runs).
+- Column names can't be parameters, so sorting uses a **whitelist**: `sort` must be one of five
+  enum values, and each one maps to a fixed piece of SQL (`SORT_SQL` in `routes.py`).
+  `revenue; DROP TABLE x` isn't one of the five, so it's a 422 before any SQL runs.
+
+My explanation:
+
+### Why the database is opened read-only
+
+`duckdb.connect(path, read_only=True)` means this connection *cannot* change anything. Even if a
+bug or an attack got SQL through, `DROP TABLE` would fail with "read-only mode". It's a second
+lock behind the first one (parameters + validation). A test proves it: it tries `create table`
+through the API's own connection and expects an error.
+
+We also open **one short connection per request** and close it right after. On Windows, DuckDB
+locks the whole file while a writer has it open. Short connections mean `uv run poe build` can
+get the file between requests. If a build holds it right now, the API answers 503 with a clear
+message instead of crashing.
+
+My explanation:
+
+### Pagination and sorting
+
+There are 89 products, and later maybe thousands. **Pagination** sends one page at a time:
+`page=2&page_size=20` means rows 21–40 (`limit 20 offset 20`). The answer also says
+`total_items` and `total_pages`, so the table can show "page 2 of 5". `page_size` is capped at 100
+so nobody can ask for a million rows at once.
+
+Sorting must be **stable**: if two products have the same revenue, which one comes first? Without
+a rule the database may answer differently each time, and a product could show up on page 1 *and*
+page 2. So we always add `item_id` as a tie-breaker. A test walks through all pages and checks
+every product appears exactly once.
+
+My explanation:
+
+### CORS
+
+Browsers protect you: JavaScript from one website (origin) may not read answers from another
+origin unless that server says it's OK. That's **CORS** (Cross-Origin Resource Sharing). The
+React dev server runs on `http://localhost:5173`, the API on `http://localhost:8000`: different
+ports = different origins. So the API says "I allow `http://localhost:5173`, GET only"
+(`CORSMiddleware` in `main.py`). Any other website gets no permission header, so the browser
+blocks it. Like the `cors` package in Express, but with one exact origin instead of `*`.
+
+CORS only matters in browsers. `curl` or Python can still call the API; that's fine, it's
+read-only and serves no private data.
+
+My explanation:
+
+### Testing an API
+
+FastAPI's **TestClient** calls the app directly in Python, without starting a server (like
+`supertest` in Express). Our tests (`backend/tests/test_api.py`) check three kinds of things:
+
+1. **Numbers are right.** For each endpoint, an independent SQL query straight on the `fct_`
+   tables (not the marts the API reads) must give exactly the same numbers, for several filter
+   combinations. Money and rates are rounded in SQL (revenue and AOV 2 decimals, rates 4), so
+   the comparisons are exact, no "almost equal".
+2. **Bad input is refused.** Bad dates, unknown devices, `page_size=101`, injection attempts: all
+   must be 422, and afterwards every table still exists.
+3. **Promises hold.** The connection is read-only, a missing warehouse gives 503, every response
+   has `source` and `metric_version`, and `metric_version` equals the one in
+   `docs/metric-definitions.md`.
+
+To check the tests themselves, we broke the code on purpose (averaged daily conversion rates
+instead of summing first) and watched 5 tests fail. A test that can't fail proves nothing.
+
+My explanation:
+
+### Check yourself
+
+1. Someone calls `/api/v1/products?sort=revenue; DROP TABLE x`. Name two separate things that
+   stop this from deleting a table, and the status code that comes back.
+2. Why does the API compute users with `count(distinct user_id)` on `fct_sessions` instead of
+   adding up a users number per day?
+3. The dashboard sends `/api/v1/overview?category=Books`. What comes back, and why is that better
+   than silently ignoring `category`?
+4. `dbt build` is running and holds the warehouse file. What does `/api/v1/health/ready` answer,
+   and why do short, per-request connections make this rare?

@@ -22,7 +22,9 @@ contract. Never invent or change the contract without asking.
   One DuckDB file per source. Sources never mix.
 - Deliberately invalid synthetic rows are kept in staging. dbt tests that they would break use
   `severity: warn`; `quality_summary` counts them against the manifest (a wrong count fails the build).
-- Not yet: Docker, Makefile, API, frontend.
+- Not yet: Docker, Makefile, frontend.
+- API: FastAPI in `backend/app/`, read-only DuckDB, one connection per request. `METRIC_VERSION` lives in
+  `backend/app/config.py` (a test checks it equals `docs/metric-definitions.md`). Unknown query params → 422.
 
 ## Folder map
 | Path | What |
@@ -40,6 +42,8 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/checks/reconcile.py` | Layer-by-layer reconciliation (manifest → raw → … → marts) |
 | `data_pipeline/scripts/` | Helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, raw-vs-warehouse reconciliation) |
+| `backend/app/` | FastAPI app: `config.py`, `db.py`, `filters.py` (shared filters + warehouse checks), `schemas.py`, `routes.py` (8 endpoints + SQL), `main.py` |
+| `backend/tests/` | API tests (pytest + TestClient; need a built warehouse) |
 | `docs/` | `project-brief.md`, `data-dictionary.md`, `metric-definitions.md`, `learning-log.md` |
 | `data/` | Generated, gitignored: `raw/<source>/`, `warehouse/<source>.duckdb` |
 
@@ -50,7 +54,8 @@ uv run poe refresh   # generate -> build -> reconcile -> test
 uv run poe generate  # regenerate synthetic data (extra args pass through: --seed 1)
 uv run poe build     # dbt build (models + tests); extra args pass through: --select fct_orders
 uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table, exit 1 on mismatch
-uv run poe test      # pytest (generator + reconciliation; needs a built warehouse)
+uv run poe test      # pytest (generator + reconciliation + API; needs a built warehouse)
+uv run poe api       # uvicorn with reload on http://localhost:8000 (/docs)
 uv run poe docs      # dbt docs generate --static -> data_pipeline/dbt/target/static_index.html
 uv run poe peek      # raw event counts by event_name
 ```

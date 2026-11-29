@@ -5,15 +5,15 @@ add-to-carts, checkouts, purchases) into tested, trustworthy business metrics.
 
 ```
 synthetic events (Python + NumPy) → Parquet + manifest.json → DuckDB + dbt models and tests
-→ (later phases) read-only FastAPI → React dashboard
+→ read-only FastAPI → (later phase) React dashboard
 ```
 
 The full plan is in [docs/project-brief.md](docs/project-brief.md). Column meanings are in
 [docs/data-dictionary.md](docs/data-dictionary.md).
 
-**Status:** Phase 3 (quality checks and marts): tested marts for every business metric
-([docs/metric-definitions.md](docs/metric-definitions.md)), a `quality_summary` table that separates
-pipeline failures from tolerated source quirks, and layer-by-layer reconciliation (`uv run poe reconcile`).
+**Status:** Phase 4 (read-only API): FastAPI serves the tested marts under `/api/v1` with validated
+filters; tests prove every number equals independent SQL. Phase 3 built the marts
+([docs/metric-definitions.md](docs/metric-definitions.md)), `quality_summary` and reconciliation.
 
 ## Run it
 
@@ -26,7 +26,8 @@ uv run poe refresh   # generate data -> build + test dbt models -> reconcile -> 
 uv run poe generate  # write data/raw/synthetic/*.parquet + manifest.json
 uv run poe build     # dbt build: models + tests into data/warehouse/synthetic.duckdb
 uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table (exit code 1 on a mismatch)
-uv run poe test      # pytest: generator tests + raw-vs-warehouse reconciliation
+uv run poe test      # pytest: generator, raw-vs-warehouse reconciliation, API tests
+uv run poe api       # start the API on http://localhost:8000 (interactive docs: /docs)
 uv run poe docs      # dbt docs -> open data_pipeline/dbt/target/static_index.html in a browser
 uv run poe peek      # raw event counts by event_name
 uv run poe           # list all tasks
@@ -44,6 +45,34 @@ or from `data_pipeline/dbt` (`uv run dbt test`): the paths in `profiles.yml` and
 the folder that holds `profiles.yml`, not from the folder you are in. `.vscode/settings.json` points the
 Power User for dbt extension at the `.venv` Python and that `profiles.yml`.
 
+## API
+
+Read-only, under `http://localhost:8000/api/v1`. Start it with `uv run poe api` (needs a built warehouse);
+`/docs` lists every endpoint with examples.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /overview` | KPI cards (sessions, users, orders, revenue, AOV, conversion) + daily trend |
+| `GET /funnel` | Strict funnel steps and step rates |
+| `GET /cohorts` | Cohort cells; incomplete cells have `is_complete: false` and null rates (never 0) |
+| `GET /products` | Product table: `page`, `page_size` (≤ 100), `sort` (fixed list), `order` (`asc`/`desc`) |
+| `GET /channels` | Channel table |
+| `GET /experiments/{id}` | Stub: "available in Phase 6" |
+| `GET /metadata` | Source, date coverage, last refresh, metric version, allowed filter values |
+| `GET /health/ready` | 200 when the warehouse can be read, else 503 |
+
+- Filters: `start_date`, `end_date` (YYYY-MM-DD, inside the coverage, default = all), `device`, `channel`;
+  `category` on `/products` only. Allowed values come from the warehouse (see `/metadata`).
+- **Unknown query parameters return 422** (the filter model uses `extra="forbid"`). So the dashboard
+  (Phase 5) must only send the filters each endpoint accepts: e.g. `category` only to `/products`.
+- Invalid input returns 422 with a readable `message`. A missing, half-built or locked warehouse returns 503.
+- Every response (errors too) includes `source` and `metric_version`. Revenue and AOV are rounded to
+  2 decimals, rates to 4, following [docs/metric-definitions.md](docs/metric-definitions.md).
+- The API opens DuckDB with `read_only=True`, one short connection per request, and binds every value as a
+  SQL parameter. CORS allows only the Vite dev server (`http://localhost:5173`).
+- Settings: `COMMERCEPULSE_SOURCE` picks `data/warehouse/<source>.duckdb`; `COMMERCEPULSE_WAREHOUSE_PATH`
+  overrides the file.
+
 ## Layout
 
 | Folder | What's in it |
@@ -53,6 +82,8 @@ Power User for dbt extension at the `.venv` Python and that `profiles.yml`.
 | `data_pipeline/checks/` | `reconcile.py`: manifest -> raw -> staging -> intermediate -> facts -> marts |
 | `data_pipeline/scripts/` | Small helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, reconciliation) |
+| `backend/app/` | FastAPI app: `config`, `db` (read-only connection), `filters`, `schemas`, `routes`, `main` |
+| `backend/tests/` | API tests (numbers vs independent SQL, 422s, read-only, 503) |
 | `docs/` | Brief, data dictionary, metric definitions, learning log |
-| `backend/`, `frontend/` | Empty until later phases |
+| `frontend/` | Empty until Phase 5 |
 | `data/` | Generated files (not committed) |
