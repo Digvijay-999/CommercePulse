@@ -1,0 +1,18 @@
+// All number formatting in one place. The API already rounded (money 2 decimals, rates 4), so these only
+// change how a number looks, never its value. null means "no value" (e.g. AOV with 0 orders): show "–", not 0.
+export const NO_VALUE = "–";
+
+const integer = new Intl.NumberFormat("en-US");
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const percent = new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+type Num = number | null | undefined;
+
+export const formatInt = (n: Num) => (n == null ? NO_VALUE : integer.format(n));
+export const formatUSD = (n: Num) => (n == null ? NO_VALUE : usd.format(n));
+/** A fraction from the API (0.0498) shown as a percentage ("4.98%"). */
+export const formatPct = (fraction: Num) => (fraction == null ? NO_VALUE : percent.format(fraction));
+
+/** "2026-11-29T13:32:30+00:00" -> "2026-11-29 13:32 UTC" */
+export const formatTimestamp = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") + " UTC" : NO_VALUE;
