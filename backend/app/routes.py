@@ -1,4 +1,4 @@
-"""The 8 endpoints. Rules (docs/metric-definitions.md, "How the API must aggregate"):
+"""The 9 endpoints. Rules (docs/metric-definitions.md, "How the API must aggregate"):
 sum counts and money first, divide last; users only via count(distinct user_id) on fct_sessions.
 
 SQL safety: every SQL string below is fixed text. Request values only travel as bound parameters ($start, $device,
@@ -8,7 +8,8 @@ import json
 from typing import Annotated
 
 import duckdb
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Request
+from fastapi.exceptions import RequestValidationError
 
 from app import config, schemas
 from app.db import get_db
@@ -226,6 +227,33 @@ def metadata(con: DB):
             "product_sort": [s.value for s in ProductSort],
         },
     )
+
+
+def no_params(request: Request) -> None:
+    """422 for any query parameter, like the filter models' extra="forbid" (for endpoints that take none)."""
+    errors = [{"type": "extra_forbidden", "loc": ("query", k), "msg": "Extra inputs are not permitted", "input": v}
+              for k, v in request.query_params.items()]
+    if errors:
+        raise RequestValidationError(errors)
+
+
+@router.get("/quality", response_model=schemas.Quality, summary="Data quality checks (quality_summary)",
+            dependencies=[Depends(no_params)])
+def quality(con: DB):
+    """One row per check in `quality_summary`. structural = a bug in our pipeline (severity error, expected 0);
+    tolerated = a known quirk of the source data, e.g. the planted invalid rows (severity warn). status 'fail' means
+    rows_affected differs from a known expected_count. Takes no parameters."""
+    checks = rows(
+        con,
+        """
+        select check_name, check_type, severity, rows_affected,
+               revenue_affected::double as revenue_affected, expected_count, status, description
+        from quality_summary
+        order by check_type, check_name
+        """,
+        {},
+    )
+    return envelope(checks=checks)
 
 
 @router.get("/health/ready", response_model=schemas.Health, summary="Readiness check")

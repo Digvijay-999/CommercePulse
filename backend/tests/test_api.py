@@ -1,6 +1,7 @@
 """API tests: every number the API returns must equal independent SQL written straight on the fct_ tables
 (not the marts the API reads), bad input must give 422, and the database must be read-only."""
 
+import json
 import re
 from decimal import Decimal
 
@@ -261,6 +262,7 @@ def test_channels_match_independent_sql(client, wh):
     ("/overview", {"category": "Books"}),                                # category only applies to /products
     ("/overview", {"devce": "mobile"}),                                  # typo: unknown parameter
     ("/experiments/DROP TABLE x", {}),                                   # experiment id must be a slug
+    ("/quality", {"device": "mobile"}),                                  # /quality takes no parameters
 ])
 def test_invalid_input_returns_422(client, path, params):
     r = client.get(API + path, params=params)
@@ -280,6 +282,30 @@ def test_injection_attempts_change_nothing(client, wh):
     client.get(API + "/channels", params={"channel": "Direct'; DROP TABLE fct_orders; --"})
     assert wh.sql("select count(*) from information_schema.tables").fetchone() == before
     assert wh.sql("select count(*) from fct_orders").fetchone()[0] > 0
+
+
+# ---------- Quality ----------
+
+def test_quality_matches_quality_summary(client, wh):
+    expected = wh.sql(
+        """select check_name, check_type, severity, rows_affected, revenue_affected::double, expected_count, status,
+                  description
+           from quality_summary order by check_type, check_name"""
+    ).fetchall()
+    checks = get_ok(client, "/quality")["checks"]
+    assert [tuple(c.values()) for c in checks] == expected
+    assert {c["status"] for c in checks} <= {"pass", "warn"}  # a 'fail' would have stopped dbt build
+
+
+def test_quality_shows_every_planted_row(client):
+    manifest = json.loads(config.MANIFEST_PATH.read_text(encoding="utf-8"))
+    checks = {c["check_name"]: c for c in get_ok(client, "/quality")["checks"]}
+    planted = {name: v["rows"] for name, v in manifest["invalid_rows"].items()}
+    planted["out_of_order_sessions"] = manifest["out_of_order_sessions"]["sessions"]
+    planted["funnel_purchase_gap"] = manifest["out_of_order_sessions"]["with_purchase"]
+    for name, n in planted.items():
+        assert checks[name]["rows_affected"] == checks[name]["expected_count"] == n, name
+        assert checks[name]["check_type"] == "tolerated" and checks[name]["status"] == ("warn" if n else "pass")
 
 
 # ---------- Read-only and availability ----------
@@ -328,7 +354,7 @@ def test_half_built_warehouse_returns_503(client, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("path", [
     "/overview", "/funnel", "/cohorts", "/products", "/channels", "/experiments/checkout_test",
-    "/metadata", "/health/ready", "/overview?device=phone", "/does-not-exist",
+    "/metadata", "/quality", "/health/ready", "/overview?device=phone", "/quality?x=1", "/does-not-exist",
 ])
 def test_every_response_has_source_and_metric_version(client, path):
     body = client.get(API + path).json()
@@ -366,7 +392,7 @@ def test_cors_only_for_vite_dev_server(client):
 def test_docs_list_every_endpoint(client):
     paths = client.get("/openapi.json").json()["paths"]
     expected = ["overview", "funnel", "cohorts", "products", "channels", "experiments/{experiment_id}",
-                "metadata", "health/ready"]
+                "metadata", "quality", "health/ready"]
     assert sorted(paths) == sorted(f"{API}/{p}" for p in expected)
     for p in paths.values():
         assert p["get"]["summary"] and p["get"]["description"]

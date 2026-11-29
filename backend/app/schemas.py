@@ -124,5 +124,20 @@ class Metadata(Envelope):
     allowed_values: AllowedValues
 
 
+class QualityCheck(BaseModel):
+    check_name: str = Field(examples=["duplicate_event_id"])
+    check_type: str = Field(description="'structural' (our pipeline) or 'tolerated' (source quirk).")
+    severity: str = Field(description="'error' for structural checks, 'warn' for tolerated ones.")
+    rows_affected: int = Field(examples=[25])
+    revenue_affected: float | None = Field(description="Purchase revenue on the affected rows, where meaningful.")
+    expected_count: int | None = Field(description="0 for structural, the planted count for tolerated, null if unknown.")
+    status: str = Field(description="'pass', 'warn' or 'fail'.", examples=["warn"])
+    description: str
+
+
+class Quality(Envelope):
+    checks: list[QualityCheck]
+
+
 class Health(Envelope):
     status: str = Field(examples=["ready"])

@@ -42,7 +42,7 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/checks/reconcile.py` | Layer-by-layer reconciliation (manifest → raw → … → marts) |
 | `data_pipeline/scripts/` | Helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, raw-vs-warehouse reconciliation) |
-| `backend/app/` | FastAPI app: `config.py`, `db.py`, `filters.py` (shared filters + warehouse checks), `schemas.py`, `routes.py` (8 endpoints + SQL), `main.py` |
+| `backend/app/` | FastAPI app: `config.py`, `db.py`, `filters.py` (shared filters + warehouse checks), `schemas.py`, `routes.py` (9 endpoints + SQL), `main.py` |
 | `backend/tests/` | API tests (pytest + TestClient; need a built warehouse) |
 | `docs/` | `project-brief.md`, `data-dictionary.md`, `metric-definitions.md`, `learning-log.md` |
 | `data/` | Generated, gitignored: `raw/<source>/`, `warehouse/<source>.duckdb` |

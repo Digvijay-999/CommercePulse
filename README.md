@@ -59,6 +59,7 @@ Read-only, under `http://localhost:8000/api/v1`. Start it with `uv run poe api` 
 | `GET /channels` | Channel table |
 | `GET /experiments/{id}` | Stub: "available in Phase 6" |
 | `GET /metadata` | Source, date coverage, last refresh, metric version, allowed filter values |
+| `GET /quality` | `quality_summary`: one row per check (type, severity, rows affected, expected, status). Takes no parameters |
 | `GET /health/ready` | 200 when the warehouse can be read, else 503 |
 
 - Filters: `start_date`, `end_date` (YYYY-MM-DD, inside the coverage, default = all), `device`, `channel`;
