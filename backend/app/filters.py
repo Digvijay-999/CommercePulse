@@ -49,8 +49,8 @@ class ProductFilters(Filters):
     category: str | None = Field(None, max_length=100, description="Product category. See /metadata.", examples=["Books"])
     page: int = Field(1, ge=1, description="Page number, starting at 1.", examples=[1])
     page_size: int = Field(25, ge=1, le=100, description="Rows per page (1 to 100).", examples=[25])
-    sort: ProductSort = Field(ProductSort.revenue, description="Column to sort by (fixed list).")
-    order: Literal["asc", "desc"] = Field("desc", description="Sort direction.")
+    sort: ProductSort = Field(ProductSort.revenue, description="Column to sort by (fixed list).", examples=["revenue"])
+    order: Literal["asc", "desc"] = Field("desc", description="Sort direction.", examples=["desc"])
 
 
 def warehouse_facts(con: duckdb.DuckDBPyConnection) -> dict:
