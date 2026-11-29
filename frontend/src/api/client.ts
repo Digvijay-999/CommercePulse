@@ -31,7 +31,8 @@ export async function apiGet<P extends ApiPath>(
   query: Record<string, string> = {},
   pathParams: Record<string, string> = {},
 ): Promise<ApiResponse<P>> {
-  const url = new URL(path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(pathParams[k] ?? "")), API_BASE_URL);
+  // concatenate (not new URL(path, base)) so a base with a path prefix, e.g. https://host/analytics, keeps it
+  const url = new URL(API_BASE_URL.replace(/\/$/, "") + path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(pathParams[k] ?? "")));
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 
   let res: Response;

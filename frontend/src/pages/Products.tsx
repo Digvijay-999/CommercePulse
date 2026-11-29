@@ -14,7 +14,7 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
 ];
 
 export function Products() {
-  const query = useApi("/api/v1/products");
+  const query = useApi("/api/v1/products", {}, true);
   const meta = useApi("/api/v1/metadata");
   const { get, set } = useUrlParams();
 
@@ -31,7 +31,7 @@ export function Products() {
         </label>
       </div>
       <Panel title="Products" unit="units and item revenue (USD) of purchased items, by order date" query={query}
-        isEmpty={(d) => d.total_items === 0}>
+        isEmpty={(d) => d.items.length === 0}>
         {(d) => {
           // The API's answer says how it sorted, so the arrows always match the rows.
           const sortBy = (key: SortKey) =>
@@ -72,13 +72,13 @@ export function Products() {
                 </table>
               </div>
               <nav className="pager" aria-label="Product pages">
-                <button type="button" disabled={d.page <= 1} onClick={() => set({ page: String(d.page - 1) })}>
+                <button type="button" disabled={d.page <= 1 || query.isPlaceholderData} onClick={() => set({ page: String(d.page - 1) })}>
                   Previous
                 </button>
                 <span aria-live="polite">
                   Page {d.page} of {d.total_pages} ({formatInt(d.total_items)} products)
                 </span>
-                <button type="button" disabled={d.page >= d.total_pages} onClick={() => set({ page: String(d.page + 1) })}>
+                <button type="button" disabled={d.page >= d.total_pages || query.isPlaceholderData} onClick={() => set({ page: String(d.page + 1) })}>
                   Next
                 </button>
               </nav>

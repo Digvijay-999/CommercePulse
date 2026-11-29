@@ -14,5 +14,9 @@ export const formatUSD = (n: Num) => (n == null ? NO_VALUE : usd.format(n));
 export const formatPct = (fraction: Num) => (fraction == null ? NO_VALUE : percent.format(fraction));
 
 /** "2026-11-29T13:32:30+00:00" -> "2026-11-29 13:32 UTC" */
-export const formatTimestamp = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toISOString().slice(0, 16).replace("T", " ") + " UTC" : NO_VALUE;
+export function formatTimestamp(iso: string | null | undefined): string {
+  if (!iso) return NO_VALUE;
+  // Only reformat real ISO timestamps: Date() also "parses" text like "sometime in 2021" into a wrong date.
+  const d = /^\d{4}-\d{2}-\d{2}T/.test(iso) ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : iso;
+}

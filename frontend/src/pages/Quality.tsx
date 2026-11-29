@@ -20,11 +20,9 @@ export function Quality() {
             <div className="kpi"><dt>Last refresh</dt><dd style={{ fontSize: "1rem" }}>{formatTimestamp(m.last_refresh)}</dd></div>
             <div className="kpi"><dt>Generator seed</dt><dd style={{ fontSize: "1rem" }}>{m.seed ?? NO_VALUE}</dd></div>
             <div className="kpi"><dt>Metric version</dt><dd style={{ fontSize: "1rem" }}>{m.metric_version}</dd></div>
-            <div className="kpi"><dt>Devices · channels · categories</dt>
-              <dd style={{ fontSize: "1rem" }}>
-                {m.allowed_values.devices.length} · {m.allowed_values.channels.length} · {m.allowed_values.categories.length}
-              </dd>
-            </div>
+            <div className="kpi"><dt>Devices</dt><dd style={{ fontSize: "0.9rem" }}>{m.allowed_values.devices.join(", ")}</dd></div>
+            <div className="kpi"><dt>Channels</dt><dd style={{ fontSize: "0.9rem" }}>{m.allowed_values.channels.join(", ")}</dd></div>
+            <div className="kpi"><dt>Product categories</dt><dd style={{ fontSize: "0.9rem" }}>{m.allowed_values.categories.join(", ")}</dd></div>
           </dl>
         )}
       </Panel>

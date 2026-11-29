@@ -15,7 +15,8 @@ type Props<T> = {
 export function Panel<T>({ title, unit, query, isEmpty, children }: Props<T>) {
   const id = useId();
   return (
-    <section className="panel" aria-labelledby={id}>
+    <section className={query.isPlaceholderData ? "panel updating" : "panel"} aria-labelledby={id}
+      aria-busy={query.isPlaceholderData}>
       <div className="panel-head">
         <h2 id={id}>{title}</h2>
         {unit && <span className="unit">{unit}</span>}

@@ -50,7 +50,7 @@ export function Funnel() {
       <Panel title="Sessions reaching each step" unit="sessions" query={query} isEmpty={isEmpty}>
         {({ steps }) => (
           <div className="chart" role="img"
-            aria-label={`Bar chart of sessions reaching each funnel step: ${steps.map((s) => `${LABELS[s.step]} ${formatInt(s.sessions_reached)}`).join(", ")}.`}>
+            aria-label={`Bar chart of sessions reaching each funnel step: ${steps.map((s) => `${LABELS[s.step] ?? s.step} ${formatInt(s.sessions_reached)}`).join(", ")}.`}>
             <ResponsiveContainer>
               <BarChart data={steps.map((s) => ({ ...s, label: LABELS[s.step] ?? s.step }))}
                 margin={{ top: 8, right: 16, bottom: 0, left: 8 }}>

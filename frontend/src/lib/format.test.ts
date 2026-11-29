@@ -30,5 +30,6 @@ describe("formatting", () => {
   it("timestamps are shown in UTC", () => {
     expect(formatTimestamp("2026-11-29T13:32:30+00:00")).toBe("2026-11-29 13:32 UTC");
     expect(formatTimestamp(null)).toBe(NO_VALUE);
+    expect(formatTimestamp("sometime in 2021")).toBe("sometime in 2021"); // unparseable: shown as given, no crash
   });
 });

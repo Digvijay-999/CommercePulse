@@ -1,5 +1,6 @@
 // Global filters: date range, device, channel. Changing one rewrites the URL; every view reads the URL.
 import { useApi } from "../api/useApi";
+import { DateField } from "./DateField";
 import { useUrlParams } from "../lib/filters";
 
 export function FilterBar() {
@@ -12,16 +13,11 @@ export function FilterBar() {
 
   return (
     <form className="filters" aria-label="Filters" onSubmit={(e) => e.preventDefault()}>
-      <label>
-        Start date
-        <input type="date" value={start} min={coverage_start} max={end}
-          onChange={(e) => set({ start_date: e.target.value === coverage_start ? "" : e.target.value })} />
-      </label>
-      <label>
-        End date
-        <input type="date" value={end} min={start} max={coverage_end}
-          onChange={(e) => set({ end_date: e.target.value === coverage_end ? "" : e.target.value })} />
-      </label>
+      {/* start can't pass end and end can't precede start, so the API never sees start > end */}
+      <DateField label="Start date" value={start} min={coverage_start} max={end}
+        onCommit={(v) => set({ start_date: v === coverage_start ? "" : v })} />
+      <DateField label="End date" value={end} min={start} max={coverage_end}
+        onCommit={(v) => set({ end_date: v === coverage_end ? "" : v })} />
       <label>
         Device
         <select value={get("device")} onChange={(e) => set({ device: e.target.value })}>
@@ -36,7 +32,7 @@ export function FilterBar() {
           {allowed_values.channels.map((c) => <option key={c}>{c}</option>)}
         </select>
       </label>
-      <button type="button" onClick={() => set({ start_date: "", end_date: "", device: "", channel: "" })}>
+      <button type="button" onClick={() => set({ start_date: "", end_date: "", device: "", channel: "", category: "" })}>
         Reset filters
       </button>
     </form>

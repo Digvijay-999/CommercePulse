@@ -84,6 +84,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .panel-head { display: flex; align-items: baseline; gap: 0.75rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
 .panel-head .unit { font-size: 0.8rem; color: var(--text-2); }
 .panel-head .spacer { flex: 1; }
+.panel.updating table { opacity: 0.55; }
 .state { color: var(--text-2); padding: 1.5rem 0; text-align: center; }
 .state.error { color: var(--critical); }
 .state .detail { font-size: 0.8rem; color: var(--text-2); }

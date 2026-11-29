@@ -9,7 +9,8 @@ export function KpiCard({ label, value, definition }: { label: string; value: st
       <dt>
         {label}
         <span className="tip">
-          <button type="button" aria-label={`What is ${label}?`} aria-describedby={id}>i</button>
+          <button type="button" aria-label={`What is ${label}?`} aria-describedby={id}
+            onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}>i</button>
           <span role="tooltip" id={id}>{definition}</span>
         </span>
       </dt>

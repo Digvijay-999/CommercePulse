@@ -609,7 +609,7 @@ My explanation:
 ### Charts and accessibility
 
 Recharts draws charts from an array of objects: `<LineChart data={daily_trend}><Line dataKey="sessions"/>`.
-Each chart shows **one measure on one axis**. Sessions (~700 a day) and revenue (~$2,000 a day) on one
+Each chart shows **one measure on one axis**. Sessions (~700 a day) and revenue (~$2,400 a day) on one
 axis would flatten one of them, so the trend has a "Measure" picker instead. Single-series charts use one
 blue; the cohort heatmap uses a light-to-dark blue scale.
 
@@ -636,7 +636,8 @@ expect(screen.getAllByTestId("cohort-cell")[2]).toHaveTextContent("not observabl
 
 Our tests (`npm test`): formatting (USD with 2 decimals, fractions as %, null as "–" and never 0), the
 `paramsFor` rule, an incomplete cohort cell never showing a number, `Panel`'s loading / empty / 503 states,
-and that the tooltip definitions were copied from the current `metric-definitions.md` version. As in
+`apiGet` turning 422 / 503 / "API not running" into readable errors (with a fake `fetch`), the date box
+never sending a half-typed date, and that the tooltip definitions were copied from the current `metric-definitions.md` version. As in
 Phase 4, we broke things on purpose (an old version number) to see the test fail.
 
 Tests don't call the API; the spot-checks (screen = API = SQL) and the Phase 4 pytest suite cover the numbers.
