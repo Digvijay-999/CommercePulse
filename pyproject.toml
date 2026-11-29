@@ -6,18 +6,22 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "dbt-duckdb==1.11.1",
     "duckdb==1.5.5",
+    "fastapi>=0.165.0",
     "numpy>=2.5.5",
     "pyarrow>=26.0.1",
+    "uvicorn>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.16.2",
     "poethepoet>=0.49.0",
     "pytest>=9.2.0",
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["data_pipeline/tests"]
+testpaths = ["data_pipeline/tests", "backend/tests"]
+pythonpath = ["backend"]  # so tests can `import app` (the FastAPI package in backend/app)
 
 # Short commands: `uv run poe <task>` (list them all with `uv run poe`).
 # Tasks always run from the repo root. Extra words are passed on, e.g. `uv run poe build --select fct_orders`.
@@ -29,8 +33,9 @@ verbosity = -1
 [tool.poe.tasks]
 generate = { cmd = "python data_pipeline/bootstrap/generate_synthetic.py", help = "Write synthetic raw data to data/raw/synthetic/" }
 build = { cmd = "dbt build --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Build and test all dbt models" }
-test = { cmd = "pytest", help = "Run the Python tests" }
+test = { cmd = "pytest", help = "Run the Python tests (generator, reconciliation, API)" }
 reconcile = { cmd = "python data_pipeline/checks/reconcile.py", help = "Check counts and revenue at every layer (manifest -> raw -> ... -> marts)" }
 refresh = { sequence = ["generate", "build", "reconcile", "test"], help = "generate -> build -> reconcile -> test" }
 docs = { cmd = "dbt docs generate --static --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Write dbt docs to data_pipeline/dbt/target/static_index.html (open it in a browser)" }
+api = { cmd = "uvicorn app.main:app --app-dir backend --reload --reload-dir backend --port 8000", help = "Start the read-only API on http://localhost:8000 (docs: /docs), reloads on code changes" }
 peek = { cmd = "python data_pipeline/scripts/peek.py", help = "Print raw event counts by event_name" }
