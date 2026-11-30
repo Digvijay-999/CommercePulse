@@ -263,6 +263,9 @@ def test_channels_match_independent_sql(client, wh):
     ("/overview", {"devce": "mobile"}),                                  # typo: unknown parameter
     ("/experiments/DROP TABLE x", {}),                                   # experiment id must be a slug
     ("/quality", {"device": "mobile"}),                                  # /quality takes no parameters
+    ("/metadata", {"device": "mobile"}),                                 # nor do these three
+    ("/experiments/checkout_test", {"start_date": "2026-06-01"}),
+    ("/health/ready", {"verbose": "1"}),
 ])
 def test_invalid_input_returns_422(client, path, params):
     r = client.get(API + path, params=params)

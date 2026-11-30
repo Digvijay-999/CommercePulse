@@ -33,7 +33,10 @@ verbosity = -1
 [tool.poe.tasks]
 generate = { cmd = "python data_pipeline/bootstrap/generate_synthetic.py", help = "Write synthetic raw data to data/raw/synthetic/" }
 build = { cmd = "dbt build --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Build and test all dbt models" }
-test = { cmd = "pytest", help = "Run the Python tests (generator, reconciliation, API)" }
+pytest = { cmd = "pytest", help = "Run the Python tests (generator, reconciliation, API)" }
+# Runs Vitest through `node` for the same reason as `web` below (poe can't start npm.cmd on Windows).
+test-web = { cmd = "node node_modules/vitest/vitest.mjs run", cwd = "frontend", help = "Run the dashboard tests (Vitest; needs `npm install` in frontend/ once)" }
+test = { sequence = ["pytest", "test-web"], help = "Run all tests: pytest, then the dashboard tests" }
 reconcile = { cmd = "python data_pipeline/checks/reconcile.py", help = "Check counts and revenue at every layer (manifest -> raw -> ... -> marts)" }
 refresh = { sequence = ["generate", "build", "reconcile", "test"], help = "generate -> build -> reconcile -> test" }
 docs = { cmd = "dbt docs generate --static --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Write dbt docs to data_pipeline/dbt/target/static_index.html (open it in a browser)" }

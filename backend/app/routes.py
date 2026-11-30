@@ -39,6 +39,14 @@ def params(f: Filters) -> dict:
     return {"start": f.start_date, "end": f.end_date, "device": f.device, "channel": f.channel}
 
 
+def no_params(request: Request) -> None:
+    """422 for any query parameter, like the filter models' extra="forbid" (for endpoints that take none)."""
+    errors = [{"type": "extra_forbidden", "loc": ("query", k), "msg": "Extra inputs are not permitted", "input": v}
+              for k, v in request.query_params.items()]
+    if errors:
+        raise RequestValidationError(errors)
+
+
 def rows(con: duckdb.DuckDBPyConnection, sql: str, values: dict) -> list[dict]:
     cur = con.execute(sql, values)
     names = [d[0] for d in cur.description]
@@ -201,7 +209,8 @@ def channels(con: DB, f: Annotated[Filters, Depends(filters)]):
     return envelope(filters=f, channels=result)
 
 
-@router.get("/experiments/{experiment_id}", response_model=schemas.Experiment, summary="Experiment results (stub)")
+@router.get("/experiments/{experiment_id}", response_model=schemas.Experiment, summary="Experiment results (stub)",
+            dependencies=[Depends(no_params)])
 def experiment(
     experiment_id: Annotated[str, Path(pattern=r"^[a-z0-9_-]{1,64}$", examples=["checkout_button_v1"])],
 ):
@@ -211,7 +220,8 @@ def experiment(
     )
 
 
-@router.get("/metadata", response_model=schemas.Metadata, summary="Source, coverage, last refresh, allowed filters")
+@router.get("/metadata", response_model=schemas.Metadata, summary="Source, coverage, last refresh, allowed filters",
+            dependencies=[Depends(no_params)])
 def metadata(con: DB):
     """What the dashboard needs before it asks for numbers: date coverage and allowed filter values (from the
     warehouse), last refresh (from manifest.json) and the metric version."""
@@ -227,14 +237,6 @@ def metadata(con: DB):
             "product_sort": [s.value for s in ProductSort],
         },
     )
-
-
-def no_params(request: Request) -> None:
-    """422 for any query parameter, like the filter models' extra="forbid" (for endpoints that take none)."""
-    errors = [{"type": "extra_forbidden", "loc": ("query", k), "msg": "Extra inputs are not permitted", "input": v}
-              for k, v in request.query_params.items()]
-    if errors:
-        raise RequestValidationError(errors)
 
 
 @router.get("/quality", response_model=schemas.Quality, summary="Data quality checks (quality_summary)",
@@ -256,7 +258,7 @@ def quality(con: DB):
     return envelope(checks=checks)
 
 
-@router.get("/health/ready", response_model=schemas.Health, summary="Readiness check")
+@router.get("/health/ready", response_model=schemas.Health, summary="Readiness check", dependencies=[Depends(no_params)])
 def ready(con: DB):
     """200 when the warehouse opens read-only and its marts can be queried, otherwise 503."""
     con.execute("select 1 from mart_daily_performance limit 1").fetchall()
