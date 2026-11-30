@@ -32,6 +32,7 @@ verbosity = -1
 
 [tool.poe.tasks]
 generate = { cmd = "python data_pipeline/bootstrap/generate_synthetic.py", help = "Write synthetic raw data to data/raw/synthetic/" }
+generate-experiment = { cmd = "python data_pipeline/bootstrap/generate_experiment.py", help = "Write the synthetic A/B test to data/raw/experiment/" }
 build = { cmd = "dbt build --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Build and test all dbt models" }
 pytest = { cmd = "pytest", help = "Run the Python tests (generator, reconciliation, API)" }
 # Runs Vitest through `node` for the same reason as `web` below (poe can't start npm.cmd on Windows).
