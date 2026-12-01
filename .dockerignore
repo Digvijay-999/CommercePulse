@@ -1,0 +1,13 @@
+# What `docker build` may NOT see from the repo root (backend/Dockerfile). Keeps the build fast and secrets out.
+.git
+.venv
+.env
+data
+frontend
+docs
+**/__pycache__
+**/.pytest_cache
+**/target
+**/logs
+**/dbt_packages
+**/.user.yml

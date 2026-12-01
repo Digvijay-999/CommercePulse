@@ -32,4 +32,15 @@ describe("apiGet turns API errors into readable messages", () => {
     await apiGet("/api/v1/funnel", { device: "mobile" });
     expect(String(fetch.mock.calls[0]![0])).toBe("http://localhost:8000/api/v1/funnel?device=mobile");
   });
+
+  it("a base of '/' (Docker + nginx) calls the page's own origin", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "/");
+    vi.resetModules();
+    const { apiGet: get } = await import("./client");
+    const fetch = reply(200, {});
+    vi.stubGlobal("fetch", fetch);
+    await get("/api/v1/experiments/{experiment_id}", {}, { experiment_id: "checkout_button_test" });
+    expect(String(fetch.mock.calls[0]![0])).toBe(`${window.location.origin}/api/v1/experiments/checkout_button_test`);
+    vi.unstubAllEnvs();
+  });
 });

@@ -39,9 +39,12 @@ pytest = { cmd = "pytest", help = "Run the Python tests (generator, reconciliati
 test-web = { cmd = "node node_modules/vitest/vitest.mjs run", cwd = "frontend", help = "Run the dashboard tests (Vitest; needs `npm install` in frontend/ once)" }
 test = { sequence = ["pytest", "test-web"], help = "Run all tests: pytest, then the dashboard tests" }
 reconcile = { cmd = "python data_pipeline/checks/reconcile.py", help = "Check counts and revenue at every layer (manifest -> raw -> ... -> marts)" }
-refresh = { sequence = ["generate", "build", "reconcile", "test"], help = "generate -> build -> reconcile -> test" }
+pipeline = { sequence = ["generate", "generate-experiment", "build", "reconcile"], help = "Data only: generate (observational + experiment) -> build -> reconcile (Docker's pipeline service runs this)" }
+refresh = { sequence = ["pipeline", "test"], help = "pipeline -> all tests (generate, generate-experiment, build, reconcile, pytest, frontend tests)" }
 docs = { cmd = "dbt docs generate --static --project-dir data_pipeline/dbt --profiles-dir data_pipeline/dbt", help = "Write dbt docs to data_pipeline/dbt/target/static_index.html (open it in a browser)" }
 api = { cmd = "uvicorn app.main:app --app-dir backend --reload --reload-dir backend --port 8000", help = "Start the read-only API on http://localhost:8000 (docs: /docs), reloads on code changes" }
 # Runs Vite through `node` because poe can't start `npm` on Windows (there it's npm.cmd, a script, not a program).
 web = { cmd = "node frontend/node_modules/vite/bin/vite.js frontend", help = "Start the dashboard on http://localhost:5173 (needs `npm install` in frontend/ once, and `poe api` running)" }
 peek = { cmd = "python data_pipeline/scripts/peek.py", help = "Print raw event counts by event_name" }
+up = { cmd = "docker compose up --build", help = "Build and start the whole stack in Docker (dashboard: http://localhost:8080); Ctrl+C stops it" }
+down = { cmd = "docker compose down", help = "Stop and remove the Docker containers (add -v to also delete the data volume)" }

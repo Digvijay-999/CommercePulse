@@ -1,0 +1,47 @@
+# The whole stack with only Docker installed:   docker compose up --build   ->   http://localhost:8080
+#   pipeline  one-shot: generate synthetic + experiment data -> dbt build (models + tests) -> reconcile, then exits
+#   api       read-only FastAPI; starts only after the pipeline finished successfully
+#   web       nginx with the built dashboard; forwards /api to the api service (same origin, no CORS)
+# Data lives in the named volume `warehouse` (inside Docker, not a Windows folder: no file locks, much faster).
+# Start over with fresh data: docker compose down -v   (-v also deletes the volume)
+name: commercepulse
+
+x-python: &python
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: commercepulse-python:local
+
+services:
+  pipeline:
+    <<: *python
+    command: ["poe", "pipeline"]
+    volumes:
+      - warehouse:/app/data
+
+  api:
+    <<: *python
+    depends_on:
+      pipeline:
+        condition: service_completed_successfully
+    volumes:
+      - warehouse:/app/data:ro   # read-only: the API can't change the data even by mistake
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    image: commercepulse-web:local
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"   # port busy? WEB_PORT=8081 docker compose up
+    restart: unless-stopped
+
+volumes:
+  warehouse:

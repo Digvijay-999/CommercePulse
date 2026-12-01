@@ -2,6 +2,7 @@
 // so if the backend changes a field, `npm run build` fails here instead of the page showing wrong numbers.
 import type { paths } from "./schema";
 
+// "/" (the Docker build) means "same origin as the page": nginx forwards /api to the API, so no CORS is needed.
 export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
 export type ApiPath = keyof paths;
@@ -32,7 +33,11 @@ export async function apiGet<P extends ApiPath>(
   pathParams: Record<string, string> = {},
 ): Promise<ApiResponse<P>> {
   // concatenate (not new URL(path, base)) so a base with a path prefix, e.g. https://host/analytics, keeps it
-  const url = new URL(API_BASE_URL.replace(/\/$/, "") + path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(pathParams[k] ?? "")));
+  // the second argument is only used when the base is a path like "/" (then the page's own origin is the host)
+  const url = new URL(
+    API_BASE_URL.replace(/\/$/, "") + path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(pathParams[k] ?? "")),
+    window.location.origin,
+  );
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 
   let res: Response;
