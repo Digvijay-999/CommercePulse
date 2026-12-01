@@ -1,0 +1,61 @@
+# CI: on every push and pull request, build and test everything from scratch on Windows and Linux.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false # let both OS jobs finish, so one failure doesn't hide the other
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up uv (with cache)
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python packages (exactly as locked)
+        run: uv sync --locked
+
+      - name: Ruff (lint + format check)
+        run: uv run poe lint
+
+      - name: Set up Node (with npm cache)
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend packages (exactly as locked)
+        run: npm ci
+        working-directory: frontend
+
+      - name: Pipeline (generate -> generate-experiment -> dbt build -> reconcile)
+        run: uv run poe pipeline
+
+      - name: pytest (generators, reconciliation, API vs SQL)
+        run: uv run poe pytest
+
+      - name: Frontend tests
+        run: npm test
+        working-directory: frontend
+
+      - name: Frontend build (strict TypeScript + Vite)
+        run: npm run build
+        working-directory: frontend
+
+      - name: API types up to date (schema.d.ts matches the current API)
+        run: uv run poe check-api-schema
+
+      - name: Docker images build
+        if: runner.os == 'Linux'
+        run: docker compose build
