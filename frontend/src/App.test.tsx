@@ -23,7 +23,7 @@ describe("App layout", () => {
     expect(screen.queryByText(/Filters don't apply/)).not.toBeInTheDocument();
   });
 
-  it.each(["/experiment", "/quality"])("replaces the filter bar with a note on %s", (path) => {
+  it.each(["/experiment", "/quality", "/quality/"])("replaces the filter bar with a note on %s", (path) => {
     renderAt(path);
     expect(screen.queryByRole("form", { name: "Filters" })).not.toBeInTheDocument();
     expect(screen.getByText(/Filters don't apply to this page/)).toBeInTheDocument();

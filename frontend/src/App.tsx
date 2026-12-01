@@ -19,7 +19,8 @@ export const PAGES = [
 export function App() {
   const [search] = useSearchParams();
   const { pathname } = useLocation();
-  const ignoresFilters = PAGES.some((p) => p.path === pathname && p.ignoresFilters);
+  const path = pathname.replace(/\/+$/, "") || "/"; // "/quality/" renders the same page as "/quality"
+  const ignoresFilters = PAGES.some((p) => p.path === path && p.ignoresFilters);
   const keep = globalSearch(search); // links keep the global filters, so every page shows the same slice
   return (
     <>

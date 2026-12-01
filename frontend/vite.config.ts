@@ -10,7 +10,7 @@ export default defineConfig({
         // Libraries in their own long-lived chunks: charts (Recharts + its d3 helpers) and React itself.
         codeSplitting: {
           groups: [
-            { name: "charts", test: /node_modules[\/](recharts|d3-|victory-vendor|@reduxjs|redux|immer|reselect)/ },
+            { name: "charts", test: /node_modules[\/](recharts|react-redux|d3-|victory-vendor|@reduxjs|redux|immer|reselect)/ },
             { name: "react", test: /node_modules[\/](react|react-dom|scheduler|react-router|@tanstack)[\/]/ },
           ],
         },

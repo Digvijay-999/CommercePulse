@@ -49,7 +49,7 @@ web = { cmd = "node frontend/node_modules/vite/bin/vite.js frontend", help = "St
 lint-check = { cmd = "ruff check .", help = "Ruff lint (Python)" }
 format-check = { cmd = "ruff format --check .", help = "Ruff: are all Python files formatted?" }
 lint = { sequence = ["lint-check", "format-check"], help = "Ruff lint + format check (what CI runs)" }
-fmt = { shell = "ruff check --fix . && ruff format .", help = "Auto-fix lint findings and format all Python files" }
+fmt = { sequence = [{ cmd = "ruff check --fix ." }, { cmd = "ruff format ." }], help = "Auto-fix lint findings and format all Python files" }
 export-openapi = { cmd = "python backend/scripts/export_openapi.py frontend/openapi.json", help = "Write the API's openapi.json (no server needed)" }
 gen-api-types = { cmd = "node node_modules/openapi-typescript/bin/cli.js openapi.json -o src/api/schema.d.ts", cwd = "frontend", help = "Regenerate src/api/schema.d.ts from frontend/openapi.json" }
 gen-api = { sequence = ["export-openapi", "gen-api-types"], help = "Regenerate the dashboard's API types from the code (no server needed)" }
