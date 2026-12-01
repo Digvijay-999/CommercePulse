@@ -832,3 +832,75 @@ My explanation:
    Should you trust its lift? Where in CommercePulse would this show up?
 4. You change a line in `backend/app/routes.py` and run `docker compose up`, but the API still behaves the old way.
    What did you forget, and why does the `pipeline` service still produce fresh data every time?
+
+## Phase 7: Portfolio polish
+
+New ideas in this phase, in short:
+
+- **Linter and formatter (ruff).** A linter reads code without running it and points at likely bugs (an unused
+  import, `zip()` silently cutting the longer list). A formatter rewrites the layout (spaces, line breaks) so
+  everyone's code looks the same. `uv run poe lint` checks both; `uv run poe fmt` fixes what it can.
+- **CI (continuous integration).** On every push, GitHub starts two fresh machines (Windows and Ubuntu), installs
+  everything from the lock files and runs the whole pipeline and every test. "Works on my machine" becomes "works on
+  a clean machine, on two operating systems".
+- **Code splitting.** Instead of one big JavaScript file, the dashboard is cut into pieces: React, the chart library,
+  and one small file per page that's only downloaded when you open that page.
+- **Schema drift check.** `schema.d.ts` (the TypeScript description of the API) is generated from the API code. CI
+  generates it again and fails if the result differs from the committed file, so the dashboard can never silently
+  disagree with the API.
+- **Unit test for a failure.** The dbt test with a 60/40 split proves an alarm goes off when it should. A check that
+  has never been seen failing might never fail.
+
+My explanation:
+
+## Project summary
+
+### The whole pipeline in 10 lines
+
+1. A Python generator makes fake shop events (views, carts, checkouts, purchases) from a fixed seed, so every run gives the same files.
+2. It writes them as Parquet files plus a `manifest.json` that says how many rows there are and which bad rows were planted on purpose.
+3. dbt loads them into one DuckDB file and cleans names and types (staging), keeping the bad rows.
+4. Every row gets a label (kept, duplicate, missing id, …); sessions and a strict, in-order funnel are built (intermediate).
+5. Clean tables with one row per session, per order and per order item are made (facts).
+6. Small summary tables with only addable numbers, per day × device × channel, are made for the API (marts).
+7. Tests run during the build: real bugs stop it; planted quirks are counted in `quality_summary` and must match the manifest.
+8. `reconcile.py` checks that counts and revenue match from the manifest all the way down to the marts.
+9. A read-only FastAPI turns the marts into JSON; a React dashboard shows it, and it never touches the database itself.
+10. A separate fake A/B test (own seed, own users, own models) shows lift with a 95% interval; Docker runs everything with one command, and CI tests it on Windows and Linux.
+
+### 10 likely interview questions (short answers)
+
+1. **Why synthetic data, and how do you know your numbers are right?**
+   No private data and no cloud account needed, and I know the truth because I planted it. Reconciliation checks
+   counts and revenue at every layer against the raw files, and the API tests compare every endpoint with
+   independent SQL.
+2. **What does "grain" mean, and why does every model document it?**
+   What one row stands for (one session, one order, one day × device × channel). If you don't know the grain, you
+   double count when you join or sum.
+3. **Why can't you add up conversion rates or AOV across days?**
+   They are ratios. Adding or averaging daily ratios weights a quiet day the same as a busy one. Sum the counts first
+   (orders, revenue), then divide once. Distinct users can't be added across days either: the same person comes back.
+4. **What is a strict funnel?**
+   A step only counts if it happens after the previous step in the same session. A session that started checkout
+   before adding to cart doesn't advance, so the funnel never overstates conversion.
+5. **Why are incomplete cohort months shown as "not observable" instead of 0%?**
+   0% would claim nobody bought again. The truth is we can't know yet because the month isn't over in the data. Null
+   plus a hatched cell is honest.
+6. **How do you handle bad data?**
+   Keep it, label it, count it. Pipeline bugs (duplicate keys, orphan items) fail the build. Known source quirks are
+   `warn` tests, and `quality_summary` must find exactly the planted number of each, or the build fails.
+7. **Why is the API read-only, and how do you stop SQL injection?**
+   A dashboard only reads, so the API can't write at all: DuckDB is opened `read_only=True` (and the Docker volume
+   is read-only). Queries are fixed; user input is validated (unknown params → 422) and passed as bound parameters,
+   never pasted into SQL.
+8. **What does your 95% confidence interval mean?**
+   If we repeated the experiment many times, about 95% of intervals made this way would contain the true lift. It
+   is not "95% chance the truth is in this one". Ours is +1.57 to +3.30 pp; it excludes 0 and contains the planted +2.0.
+9. **Why can the experiment show cause and effect but the channel table can't?**
+   In the experiment a coin flip decided who saw which button, so the groups differ only in the button. Channel
+   visitors choose themselves (email subscribers are already fans), so a difference there may come from who they are.
+   We also check the split is about 50/50 (sample-ratio check); a lopsided split means the assignment is broken.
+10. **What does CI do here, and what would you add next?**
+    On every push: lint, the whole pipeline, all tests, the frontend build, a check that the API types are up to
+    date, and a Docker build, on Windows and Linux. Next: the GA4 importer into the same raw contract, incremental
+    models for bigger data, and deploying the read-only stack.
