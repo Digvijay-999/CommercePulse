@@ -5,7 +5,7 @@ const reply = (status: number, body: unknown) =>
   vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
 
 describe("apiGet turns API errors into readable messages", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   it("503 -> 'Data is refreshing', keeps the API's reason as detail", async () => {
     vi.stubGlobal("fetch", reply(503, { message: "Warehouse not found" }));
@@ -41,6 +41,5 @@ describe("apiGet turns API errors into readable messages", () => {
     vi.stubGlobal("fetch", fetch);
     await get("/api/v1/experiments/{experiment_id}", {}, { experiment_id: "checkout_button_test" });
     expect(String(fetch.mock.calls[0]![0])).toBe(`${window.location.origin}/api/v1/experiments/checkout_button_test`);
-    vi.unstubAllEnvs();
   });
 });

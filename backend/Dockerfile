@@ -23,7 +23,8 @@ COPY data_pipeline data_pipeline
 COPY backend backend
 
 # Don't run as root. data/ is where the named volume is mounted; a new volume copies this folder's owner.
-RUN useradd --create-home app && mkdir -p data && chown -R app /app
+# Only the folders written at runtime change owner (chown -R on the venv would copy it into a second layer).
+RUN useradd --create-home app && mkdir -p data && chown -R app data data_pipeline/dbt
 USER app
 
 EXPOSE 8000

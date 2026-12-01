@@ -23,7 +23,7 @@ export class ApiError extends Error {
 export function errorMessage(status: number): string {
   if (status === 503) return "Data is refreshing, try again shortly.";
   if (status === 422) return "Invalid filter.";
-  if (status === 0) return "Can't reach the API. Is `uv run poe api` running?";
+  if (status === 0) return "Can't reach the API. Is it running (`uv run poe api` locally, `docker compose up` in Docker)?";
   return `The API answered with an error (${status}).`;
 }
 

@@ -69,13 +69,15 @@ export function Experiment() {
                   <ScatterChart margin={{ top: 12, right: 24, bottom: 16, left: 24 }}>
                     <CartesianGrid {...GRID} vertical horizontal={false} />
                     <XAxis type="number" dataKey="lift" {...AXIS} unit=" pp" interval={0}
-                      domain={[(min: number) => Math.min(0, Math.floor(min - 0.5)), (max: number) => Math.ceil(max + 0.5)]}
+                      domain={[(min: number) => Math.min(0, Math.floor(min - 0.5)), (max: number) => Math.max(0, Math.ceil(max + 0.5))]}
                       label={{ value: "Difference in conversion rate (percentage points)", position: "insideBottom", offset: -10, fill: "var(--text-2)", fontSize: 12 }} />
                     <YAxis type="number" dataKey="y" hide domain={[-1, 1]} />
                     <ZAxis range={[120, 120]} /* dot size, area in px² */ />
                     <ReferenceLine x={0} stroke="var(--text-2)" strokeDasharray="4 4"
                       label={{ value: "0 = no difference", position: "insideTopLeft", fill: "var(--text-2)", fontSize: 12 }} />
-                    <Tooltip {...TOOLTIP} formatter={(v) => [formatPp(Number(v) / 100), "Absolute lift"]} labelFormatter={() => ""} />
+                    <Tooltip {...TOOLTIP} cursor={false} content={({ active }) => active ? (
+                      <div style={{ ...TOOLTIP.contentStyle, padding: "4px 8px" }}>Absolute lift {formatPp(lift)}, 95% CI {formatPp(ci.lower)} to {formatPp(ci.upper)}</div>
+                    ) : null} />
                     {whisker.map((segment, i) => (
                       <ReferenceLine key={i} segment={segment} stroke="var(--series)" strokeWidth={2} ifOverflow="extendDomain" />
                     ))}

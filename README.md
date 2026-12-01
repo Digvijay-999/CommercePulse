@@ -172,6 +172,8 @@ observational tables.
 | `api` never starts, `pipeline exited with code 1` | The pipeline failed (a dbt test or reconcile). Read why: `docker compose logs pipeline`. |
 | Dashboard says "Data is refreshing" (503) | Locally: a `dbt build` holds the warehouse file (Windows locks the whole file). Wait for it to finish. In Docker: run `docker compose up` again. |
 | Old data in Docker after changing code | `docker compose down -v` then `docker compose up --build` (rebuilds images, fresh volume). |
+| `dbt build` fails: `experiment_assignments.parquet` not found | The build also needs the experiment data: `uv run poe generate-experiment` (or use `uv run poe pipeline`, which runs everything in order). |
+| `docker compose up` again while the stack runs: pipeline fails with "Could not set lock" | The running API holds the warehouse open while the pipeline tries to rewrite it. Run `docker compose down` first, then `up`. |
 | `poe test` fails at `test-web` with "Cannot find module ... vitest" | Run `npm install` in `frontend/` once. |
 | PowerShell shows red `NativeCommandError` text but the command worked | PowerShell colors anything a program writes to stderr. Check the exit code / the PASS lines, not the color. |
 | Line-ending warnings (`LF will be replaced by CRLF`) | Harmless on Windows. Nothing in the Docker images depends on them (no shell scripts). |

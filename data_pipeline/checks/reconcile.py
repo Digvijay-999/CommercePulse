@@ -207,6 +207,7 @@ def collect_experiment_checks(manifest, raw, wh):
                      from mart_experiment_results where experiment_id = 'checkout_button_test'""").fetchone()
     mart = mart or (None,) * 4
     for i, arm in enumerate(("control", "treatment")):
+        raw_arms.setdefault(arm, [0, 0])  # an empty arm has no group-by row
         checks.append(("experiment", f"{arm} users: raw = manifest", manifest["arms"][arm]["users"], raw_arms[arm][0]))
         checks.append(("experiment", f"{arm} conversions: raw = manifest", manifest["arms"][arm]["converted_users"], raw_arms[arm][1]))
         checks.append(("experiment", f"mart {arm} users = raw", raw_arms[arm][0], mart[2 * i]))

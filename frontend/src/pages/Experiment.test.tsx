@@ -43,4 +43,12 @@ describe("Experiment page", () => {
     render(<Experiment />);
     expect(screen.getByText(/can't tell whether the button helps/)).toBeInTheDocument();
   });
+
+  it("says when the whole interval is below 0", () => {
+    state.query = { isPending: false, isError: false,
+      data: { ...DATA, absolute_lift: -0.0243, confidence_interval: { level: 0.95, lower: -0.033, upper: -0.0157 } } };
+    render(<Experiment />);
+    expect(screen.getByText(/below 0, so the new button very likely hurts/)).toBeInTheDocument();
+    expect(screen.getByText("−3.30 pp to −1.57 pp")).toBeInTheDocument();
+  });
 });

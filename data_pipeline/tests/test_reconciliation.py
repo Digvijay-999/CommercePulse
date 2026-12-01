@@ -2,7 +2,8 @@
 the dbt-built warehouse. The raw side uses its own in-memory DuckDB connection, so it can never
 read a dbt model by accident.
 
-Needs generated data AND a built warehouse: run `uv run poe refresh` (or `poe generate` + `poe build`).
+Needs generated data AND a built warehouse: run `uv run poe refresh` (or `poe pipeline`; a plain `poe build` also
+needs `poe generate` + `poe generate-experiment` first, because quality_summary includes the experiment's sample-ratio row).
 """
 
 import copy
