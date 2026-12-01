@@ -100,7 +100,7 @@ export function Experiment() {
                 <p><strong>What it doesn't mean:</strong> it is not a 95% chance that the true lift is inside this
                   particular interval (the true lift is fixed; this interval either caught it or not). It says nothing
                   about other pages, other times or other customers, and nothing about why the button works.</p>
-                <p className="muted">Method: {d.method.name}. {d.method.formula}. {d.method.p_value}</p>
+                <p className="muted">Method: {d.method.name}. {d.method.formula}. p-value: {d.method.p_value}</p>
               </div>
             </>
           );
