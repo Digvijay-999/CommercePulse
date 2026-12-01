@@ -22,7 +22,12 @@ contract. Never invent or change the contract without asking.
   One DuckDB file per source. Sources never mix.
 - Deliberately invalid synthetic rows are kept in staging. dbt tests that they would break use
   `severity: warn`; `quality_summary` counts them against the manifest (a wrong count fails the build).
-- Not yet: Docker, Makefile.
+- Not yet: Makefile.
+- Experiment (synthetic A/B test `checkout_button_test`): own generator + seed `20261201`, raw files in
+  `data/raw/experiment/` (never in `data/raw/<source>/`), own dbt models in `models/experiment/`, built into the same
+  warehouse file. User ids `exp_...` vs observational `usr_...`; tests prove they never mix.
+- Docker: `compose.yaml` = `pipeline` (one-shot `poe pipeline` into named volume `warehouse`) → `api` (read-only
+  volume) → `web` (nginx, proxies `/api`, port 8080). Base images pinned by version tag.
 - Frontend: Vite + React + TypeScript (strict) in `frontend/`, npm (commit `package-lock.json`). TanStack Query,
   Recharts, React Router, plain CSS (`src/index.css`). Data only from the API. Every request goes through
   `paramsFor()` (`src/api/params.ts`) so an endpoint never gets a parameter it would 422 on.
@@ -34,11 +39,13 @@ contract. Never invent or change the contract without asking.
 | Path | What |
 |---|---|
 | `data_pipeline/bootstrap/generate_synthetic.py` | Synthetic data generator (writes Parquet + `manifest.json`) |
+| `data_pipeline/bootstrap/generate_experiment.py` | Experiment generator (A/B test Parquet + manifest in `data/raw/experiment/`) |
 | `data_pipeline/dbt/` | dbt project; `profiles.yml` lives here (not in `~/.dbt`) |
 | `data_pipeline/dbt/models/staging/` | `_sources.yml`, staging models + their tests |
 | `data_pipeline/dbt/models/intermediate/` | `int_events_flagged` (every raw row + `row_status`), `int_session_events` (kept rows), `int_session_funnel` (strict funnel per session + its unit test) |
 | `data_pipeline/dbt/models/marts/core/` | `fct_sessions`, `fct_orders`, `fct_order_items` |
 | `data_pipeline/dbt/models/marts/` | `mart_*` tables the API reads; `_marts.yml` has grain, aggregation rules, cohort unit tests |
+| `data_pipeline/dbt/models/experiment/` | Experiment source, staging, `int_experiment_users`, `mart_experiment_results` (per-arm rates, lift, 95% CI, sample ratio) |
 | `data_pipeline/dbt/models/quality/` | `quality_summary` (one row per check: structural = error, tolerated = warn) |
 | `data_pipeline/dbt/seeds/` | `channel_mapping_simplified.csv` (source/medium → channel) |
 | `data_pipeline/dbt/models/_column_docs.md` | Shared column descriptions (`{% docs %}` blocks used via `doc()`) |
@@ -47,23 +54,26 @@ contract. Never invent or change the contract without asking.
 | `data_pipeline/scripts/` | Helper scripts (`peek.py`) |
 | `data_pipeline/tests/` | pytest tests (generator, raw-vs-warehouse reconciliation) |
 | `backend/app/` | FastAPI app: `config.py`, `db.py`, `filters.py` (shared filters + warehouse checks), `schemas.py`, `routes.py` (9 endpoints + SQL), `main.py` |
+| `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, `compose.yaml` | Docker stack (Python image shared by pipeline + api) |
 | `backend/tests/` | API tests (pytest + TestClient; need a built warehouse) |
 | `frontend/` | Dashboard: `src/api/` (`schema.d.ts` generated, `client.ts`, `params.ts`, `useApi.ts`), `src/lib/` (format, URL filters, KPI definitions), `src/components/`, `src/pages/`; tests next to the code (`*.test.ts(x)`) |
 | `docs/` | `project-brief.md`, `data-dictionary.md`, `metric-definitions.md`, `learning-log.md` |
-| `data/` | Generated, gitignored: `raw/<source>/`, `warehouse/<source>.duckdb` |
+| `data/` | Generated, gitignored: `raw/<source>/`, `raw/experiment/`, `warehouse/<source>.duckdb` |
 
 ## Common commands (poethepoet tasks in `pyproject.toml`; they work in PowerShell)
 ```sh
 uv sync              # install everything from uv.lock
-uv run poe refresh   # generate -> build -> reconcile -> test
+uv run poe refresh   # pipeline -> test
+uv run poe pipeline  # generate -> generate-experiment -> build -> reconcile
 uv run poe generate  # regenerate synthetic data (extra args pass through: --seed 1)
 uv run poe build     # dbt build (models + tests); extra args pass through: --select fct_orders
 uv run poe reconcile # counts + revenue at every layer, PASS/FAIL table, exit 1 on mismatch
-uv run poe test      # pytest (generator + reconciliation + API; needs a built warehouse)
+uv run poe test      # pytest + frontend tests (pytest needs a built warehouse; test-web needs npm install)
 uv run poe api       # uvicorn with reload on http://localhost:8000 (/docs)
 uv run poe docs      # dbt docs generate --static -> data_pipeline/dbt/target/static_index.html
 uv run poe web       # dashboard dev server on http://localhost:5173 (needs `npm install` in frontend/ once)
 uv run poe peek      # raw event counts by event_name
+uv run poe up / down # docker compose up --build / docker compose down (dashboard on http://localhost:8080)
 # in frontend/: npm run build | npm test | npm run gen:api (API running)
 ```
 poe always runs tasks from the repo root. Plain `dbt` also works from `data_pipeline/dbt` (that's how the

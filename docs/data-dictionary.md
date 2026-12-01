@@ -103,3 +103,38 @@ They exist to prove the strict funnel works: such a session reaches view and car
 checkout or purchase, because the checkout did not happen after the cart.
 `manifest.json` → `out_of_order_sessions` records `sessions` (20) and `with_purchase`.
 Normal synthetic sessions are always in funnel order, so these are the only out-of-order ones.
+
+## Experiment data (synthetic A/B test, separate from the contract above)
+
+A separate dataset written by `data_pipeline/bootstrap/generate_experiment.py` (seed `20261201`) into
+`data/raw/experiment/`. It is **not** part of the raw data contract in project-brief.md section 5: it never goes
+into `raw_events`, never feeds the observational models, and its user ids (`exp_000001`) can never match an
+observational one (`usr_000001`). dbt reads it through its own source (`models/experiment/_experiment_sources.yml`).
+
+### `experiment_assignments.parquet`: one row per experiment × user
+
+| Column | Parquet type | Required | Meaning |
+|---|---|---|---|
+| `experiment_id` | string | yes | `checkout_button_test` |
+| `user_id` | string | yes | Pseudonymous experiment user, `exp_000001` … |
+| `variant` | string | yes | `control` (old checkout button) or `treatment` (new button), from a fair coin flip per user |
+| `assigned_at` | timestamp[us, tz=UTC] | yes | When the user was assigned (whole seconds, inside the 28-day window from 2026-10-01) |
+
+### `experiment_events.parquet`: one row per purchase by an assigned user
+
+| Column | Parquet type | Required | Meaning |
+|---|---|---|---|
+| `event_id` | string | yes | Unique, `exp_evt_0000001` … (numbered in time order) |
+| `experiment_id` | string | yes | Same as in the assignments |
+| `user_id` | string | yes | An assigned user |
+| `event_timestamp` | timestamp[us, tz=UTC] | yes | 10 minutes to 7 days after the user's `assigned_at` |
+| `event_name` | string | yes | Always `purchase` |
+
+About 15% of buyers purchase twice; they still count as one conversion.
+
+### `manifest.json`
+
+`source` (`experiment`), `experiment_id`, `seed`, `start_date`, `end_date`, `generated_at` (the only field that
+changes between runs with the same seed), `parameters` (users, days, conversion window), `true_conversion_rate`
+(control 0.10, treatment 0.12: the planted effect), `row_counts` per file, and `arms` (users and converted users per
+variant). `reconcile.py` checks the files and the mart against it. No invalid rows are planted in this dataset.
