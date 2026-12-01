@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatInt, formatPct, formatTimestamp, formatUSD, NO_VALUE } from "./format";
+import { formatInt, formatPct, formatPp, formatTimestamp, formatUSD, NO_VALUE } from "./format";
 
 describe("formatting", () => {
   it("integers get thousands separators", () => {
@@ -32,4 +32,11 @@ describe("formatting", () => {
     expect(formatTimestamp(null)).toBe(NO_VALUE);
     expect(formatTimestamp("sometime in 2021")).toBe("sometime in 2021"); // unparseable: shown as given, no crash
   });
+});
+
+it("formats rate differences in signed percentage points", () => {
+  expect(formatPp(0.0243)).toBe("+2.43 pp");
+  expect(formatPp(-0.004)).toBe("−0.40 pp");
+  expect(formatPp(0)).toBe("0.00 pp");
+  expect(formatPp(null)).toBe(NO_VALUE);
 });

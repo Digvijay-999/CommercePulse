@@ -20,3 +20,7 @@ export function formatTimestamp(iso: string | null | undefined): string {
   const d = /^\d{4}-\d{2}-\d{2}T/.test(iso) ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : iso;
 }
+
+/** A difference of two rates (0.0243) in percentage points, with its sign ("+2.43 pp"). */
+export const formatPp = (fraction: Num) =>
+  fraction == null ? NO_VALUE : `${fraction > 0 ? "+" : fraction < 0 ? "−" : ""}${Math.abs(fraction * 100).toFixed(2)} pp`;
