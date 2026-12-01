@@ -117,8 +117,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Experiment results (stub)
-         * @description Placeholder until the synthetic A/B experiment exists (Phase 6).
+         * Synthetic A/B test results
+         * @description Conversion per arm, absolute and relative lift, and a 95% confidence interval for the absolute lift
+         *     (`mart_experiment_results`; method in the response and in docs/metric-definitions.md). Unknown id: 404.
+         *     Synthetic demonstration data, never mixed with the observational marts. Takes no query parameters.
          */
         get: operations["experiment_api_v1_experiments__experiment_id__get"];
         put?: never;
@@ -262,7 +264,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             filters: components["schemas"]["Filters"];
@@ -316,12 +318,32 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             filters: components["schemas"]["Filters"];
             /** Cells */
             cells: components["schemas"]["CohortCell"][];
+        };
+        /** ConfidenceInterval */
+        ConfidenceInterval: {
+            /**
+             * Level
+             * @example 0.95
+             */
+            level: number;
+            /**
+             * Lower
+             * @description Lower end for the absolute lift (rate units), 4 decimals.
+             * @example 0.0157
+             */
+            lower: number | null;
+            /**
+             * Upper
+             * @description Upper end for the absolute lift (rate units), 4 decimals.
+             * @example 0.033
+             */
+            upper: number | null;
         };
         /** DailyPoint */
         DailyPoint: {
@@ -352,18 +374,95 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
-            /** Experiment Id */
+            /**
+             * Experiment Id
+             * @example checkout_button_test
+             */
             experiment_id: string;
             /**
-             * Status
-             * @example not_available
+             * Synthetic Demonstration
+             * @description Always true: generated data, not real customers.
              */
-            status: string;
-            /** Message */
-            message: string;
+            synthetic_demonstration: boolean;
+            /**
+             * Arms
+             * @description Control first, then treatment.
+             */
+            arms: components["schemas"]["ExperimentArm"][];
+            /**
+             * Absolute Lift
+             * @description treatment rate - control rate, 4 decimals.
+             * @example 0.0243
+             */
+            absolute_lift: number | null;
+            /**
+             * Relative Lift
+             * @description absolute_lift / control rate, 4 decimals.
+             * @example 0.2502
+             */
+            relative_lift: number | null;
+            /**
+             * Standard Error
+             * @description Standard error of the absolute lift, 6 decimals.
+             * @example 0.00441
+             */
+            standard_error: number | null;
+            confidence_interval: components["schemas"]["ConfidenceInterval"];
+            sample_ratio: components["schemas"]["SampleRatio"];
+            method: components["schemas"]["ExperimentMethod"];
+        };
+        /** ExperimentArm */
+        ExperimentArm: {
+            /**
+             * Variant
+             * @example control
+             */
+            variant: string;
+            /**
+             * Users
+             * @description Users assigned to this arm.
+             * @example 9965
+             */
+            users: number;
+            /**
+             * Conversions
+             * @description Users with at least one purchase after assignment.
+             * @example 969
+             */
+            conversions: number;
+            /**
+             * Conversion Rate
+             * @description conversions / users, 4 decimals.
+             * @example 0.0972
+             */
+            conversion_rate: number | null;
+        };
+        /** ExperimentMethod */
+        ExperimentMethod: {
+            /** Name */
+            name: string;
+            /**
+             * Confidence Level
+             * @example 0.95
+             */
+            confidence_level: number;
+            /** Formula */
+            formula: string;
+            /** Assumptions */
+            assumptions: string[];
+            /**
+             * P Value
+             * @description Why no p-value is reported.
+             */
+            p_value: string;
+            /**
+             * Data
+             * @description Where the data comes from.
+             */
+            data: string;
         };
         /**
          * Filters
@@ -406,7 +505,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             filters: components["schemas"]["Filters"];
@@ -456,7 +555,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             /**
@@ -513,7 +612,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             /**
@@ -553,7 +652,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             filters: components["schemas"]["Filters"];
@@ -666,7 +765,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             filters: components["schemas"]["ProductFilters"];
@@ -695,7 +794,7 @@ export interface components {
             /**
              * Metric Version
              * @description Version of docs/metric-definitions.md.
-             * @example 1.1.0
+             * @example 1.2.0
              */
             metric_version: string;
             /** Checks */
@@ -741,6 +840,26 @@ export interface components {
             status: string;
             /** Description */
             description: string;
+        };
+        /** SampleRatio */
+        SampleRatio: {
+            /**
+             * Control Share
+             * @description control users / all users, 4 decimals.
+             * @example 0.4983
+             */
+            control_share: number;
+            /**
+             * Z
+             * @description (control_users - n/2) / sqrt(n/4), 2 decimals.
+             * @example -0.49
+             */
+            z: number;
+            /**
+             * Ok
+             * @description abs(z) <= 3.29 (p >= 0.001): the arms are about 50/50.
+             */
+            ok: boolean;
         };
         /** ValidationError */
         ValidationError: {

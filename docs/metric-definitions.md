@@ -1,6 +1,6 @@
 # Metric definitions
 
-**metric_version: 1.1.0**
+**metric_version: 1.2.0**
 
 Every number CommercePulse shows is defined here: what it means in plain English, which table and
 grain it comes from, example SQL and the edge cases. The list follows
@@ -26,6 +26,7 @@ All live in `data/warehouse/<source>.duckdb`, built by `uv run poe build`. The A
 | `fct_orders` | order (`order_id`) | the marts above |
 | `fct_order_items` | item in an order (`order_id`, `item_index`) | `mart_product_performance` |
 | `quality_summary` | quality check | Data quality page |
+| `mart_experiment_results` | experiment | Experiment page (synthetic A/B test, a separate dataset) |
 
 Rows that are not usable (duplicate copies, missing ids, unknown event names) never reach these
 tables. Each one is counted in `int_events_flagged.row_status` and in `quality_summary`, so
@@ -346,9 +347,74 @@ order by revenue desc;
 - Last-click within the session only: an order is never credited to an earlier visit's channel.
 - Sessions count on the session date, orders and revenue on the order date (same as the daily mart).
 
+## Experiment (synthetic A/B test)
+
+**This is a synthetic demonstration.** The data comes from its own generator
+(`data_pipeline/bootstrap/generate_experiment.py`, seed `20261201`) and its own folder (`data/raw/experiment/`). It
+never touches the observational data above, and no observational mart contains it (dbt test
+`assert_experiment_isolated_from_observational`, `reconcile.py` layer `experiment`).
+
+**Setup:** experiment `checkout_button_test`. Each user is assigned to `control` (old checkout button) or `treatment`
+(new button) by a fair coin flip. Because the coin decides and nothing else does, the two groups are alike in
+everything except the button, so a difference in conversion can be read as **caused** by the button. That is
+the only place in CommercePulse where a cause-and-effect claim is allowed. The generator plants a true effect: 10%
+conversion in control, 12% in treatment.
+
+**Source:** `mart_experiment_results` (one row per experiment), built from `int_experiment_users` (one row per
+assigned user).
+
+| Metric | Definition |
+|---|---|
+| Users per arm | Users assigned to the arm (`n`). |
+| Conversions per arm | Users with at least one purchase **after** their assignment (`x`). A user who buys twice counts once. |
+| Conversion rate per arm | `p = x / n`. |
+| Absolute lift | `p_treatment − p_control`. 0.02 means 2 percentage points. |
+| Relative lift | `absolute lift / p_control`. 0.2 means treatment converts 20% better than control. |
+| Standard error (SE) | `sqrt(p_c(1 − p_c)/n_c + p_t(1 − p_t)/n_t)`: how much the absolute lift would typically wobble if we reran the experiment with new users. |
+| 95% confidence interval | `absolute lift ± 1.959964 × SE`. 1.959964 is the 97.5th percentile of the standard normal distribution. |
+| Sample ratio | `control_share = n_c / (n_c + n_t)` and `z = (n_c − n/2) / sqrt(n/4)`. OK when `|z| ≤ 3.29` (p ≥ 0.001). |
+
+**Method:** two-proportion confidence interval with the normal approximation and the unpooled standard error (the
+"Wald" interval), written out in `mart_experiment_results.sql`:
+
+```sql
+select
+    treatment_conversion_rate - control_conversion_rate as absolute_lift,
+    sqrt(control_conversion_rate * (1 - control_conversion_rate) / control_users
+         + treatment_conversion_rate * (1 - treatment_conversion_rate) / treatment_users) as standard_error,
+    absolute_lift - 1.959964 * standard_error as ci_lower,
+    absolute_lift + 1.959964 * standard_error as ci_upper
+from ...
+```
+
+**Assumptions:** random assignment per user; the user is the unit (each counts once); users are independent; both
+arms large enough for the normal approximation (well over 10 conversions and 10 non-conversions each); one
+comparison planned in advance and read once at the end (no peeking or stopping early).
+
+**p-value:** not reported. The interval answers the same yes/no question (does it exclude 0?) and also shows how big
+the effect plausibly is.
+
+**What the 95% interval means:** the method catches the true lift in about 95 of 100 reruns of the same experiment.
+It is a range of plausible values for the true lift. It does **not** mean "there is a 95% chance the true lift is in
+this particular interval" (the true lift is fixed; this interval either contains it or not), and it says nothing
+about other products, other times, or the observational data.
+
+**Sample-ratio check:** if the coin is fair, the arms should be close to 50/50. A split far from 50/50 (|z| > 3.29)
+usually means the assignment or the logging is broken, so the results can't be trusted. It is the structural row
+`experiment_sample_ratio` in `quality_summary`, so a mismatch fails `dbt build`.
+
+**API:** `GET /api/v1/experiments/{id}` returns the arms, lift, interval, sample ratio and the method. Rates, lifts
+and interval ends are rounded to 4 decimals, the standard error to 6. Unknown id: 404.
+
+**Edge cases**
+- An arm with 0 users gives null rates and a null interval (`nullif`), never a division error.
+- Purchases before the assignment would not count (none exist; dbt test `assert_experiment_events_after_assignment`).
+- With a few dozen users per arm the normal approximation is poor; the default 20,000 users is far above that.
+
 ## Changelog
 
 | metric_version | Date | Change |
 |---|---|---|
+| 1.2.0 | 2026-12-01 | Added the experiment metrics (synthetic A/B test): conversion per arm, absolute and relative lift, 95% two-proportion confidence interval, sample-ratio check. No existing numbers change. |
 | 1.1.0 | 2026-11-29 | Metrics now come from tested marts. Added the aggregation rules (sum counts, divide after summing, users only via `count(distinct user_id)` on `fct_sessions`). Cohorts can be split by the first order's device and channel. Documented the funnel purchase gap. No definition changes existing numbers. Synthetic date range is now 2026-05-01 to 2026-10-27. |
 | 1.0.0 | 2026-11-28 | First version: all metrics from project-brief.md section 6. |

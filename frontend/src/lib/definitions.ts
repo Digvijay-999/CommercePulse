@@ -1,7 +1,7 @@
 // Short KPI definitions for the tooltips, copied from docs/metric-definitions.md.
 // definitions.test.ts fails when the docs' metric_version moves on: then re-read the docs, update these
 // texts and this version together.
-export const DEFINITIONS_VERSION = "1.1.0";
+export const DEFINITIONS_VERSION = "1.2.0";
 
 export const DEFINITIONS = {
   sessions: "Distinct valid (user_id, session_id) pairs, counted once on the date the session started.",

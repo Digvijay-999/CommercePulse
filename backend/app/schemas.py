@@ -10,7 +10,7 @@ from app.filters import Filters, ProductFilters, ProductSort
 
 class Envelope(BaseModel):
     source: str = Field(description="Data source of this warehouse.", examples=["synthetic"])
-    metric_version: str = Field(description="Version of docs/metric-definitions.md.", examples=["1.1.0"])
+    metric_version: str = Field(description="Version of docs/metric-definitions.md.", examples=["1.2.0"])
 
 
 class Kpis(BaseModel):
@@ -100,10 +100,44 @@ class Channels(Envelope):
     channels: list[Channel]
 
 
+class ExperimentArm(BaseModel):
+    variant: str = Field(examples=["control"])
+    users: int = Field(description="Users assigned to this arm.", examples=[9965])
+    conversions: int = Field(description="Users with at least one purchase after assignment.", examples=[969])
+    conversion_rate: float | None = Field(description="conversions / users, 4 decimals.", examples=[0.0972])
+
+
+class ConfidenceInterval(BaseModel):
+    level: float = Field(examples=[0.95])
+    lower: float | None = Field(description="Lower end for the absolute lift (rate units), 4 decimals.", examples=[0.0157])
+    upper: float | None = Field(description="Upper end for the absolute lift (rate units), 4 decimals.", examples=[0.033])
+
+
+class SampleRatio(BaseModel):
+    control_share: float = Field(description="control users / all users, 4 decimals.", examples=[0.4983])
+    z: float = Field(description="(control_users - n/2) / sqrt(n/4), 2 decimals.", examples=[-0.49])
+    ok: bool = Field(description="abs(z) <= 3.29 (p >= 0.001): the arms are about 50/50.")
+
+
+class ExperimentMethod(BaseModel):
+    name: str
+    confidence_level: float = Field(examples=[0.95])
+    formula: str
+    assumptions: list[str]
+    p_value: str = Field(description="Why no p-value is reported.")
+    data: str = Field(description="Where the data comes from.")
+
+
 class Experiment(Envelope):
-    experiment_id: str
-    status: str = Field(examples=["not_available"])
-    message: str
+    experiment_id: str = Field(examples=["checkout_button_test"])
+    synthetic_demonstration: bool = Field(description="Always true: generated data, not real customers.")
+    arms: list[ExperimentArm] = Field(description="Control first, then treatment.")
+    absolute_lift: float | None = Field(description="treatment rate - control rate, 4 decimals.", examples=[0.0243])
+    relative_lift: float | None = Field(description="absolute_lift / control rate, 4 decimals.", examples=[0.2502])
+    standard_error: float | None = Field(description="Standard error of the absolute lift, 6 decimals.", examples=[0.00441])
+    confidence_interval: ConfidenceInterval
+    sample_ratio: SampleRatio
+    method: ExperimentMethod
 
 
 class AllowedValues(BaseModel):

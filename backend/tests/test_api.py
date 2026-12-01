@@ -264,7 +264,7 @@ def test_channels_match_independent_sql(client, wh):
     ("/experiments/DROP TABLE x", {}),                                   # experiment id must be a slug
     ("/quality", {"device": "mobile"}),                                  # /quality takes no parameters
     ("/metadata", {"device": "mobile"}),                                 # nor do these three
-    ("/experiments/checkout_test", {"start_date": "2026-06-01"}),
+    ("/experiments/checkout_button_test", {"start_date": "2026-06-01"}),
     ("/health/ready", {"verbose": "1"}),
 ])
 def test_invalid_input_returns_422(client, path, params):
@@ -356,8 +356,9 @@ def test_half_built_warehouse_returns_503(client, monkeypatch, tmp_path):
 # ---------- Every response: source + metric_version ----------
 
 @pytest.mark.parametrize("path", [
-    "/overview", "/funnel", "/cohorts", "/products", "/channels", "/experiments/checkout_test",
-    "/metadata", "/quality", "/health/ready", "/overview?device=phone", "/quality?x=1", "/does-not-exist",
+    "/overview", "/funnel", "/cohorts", "/products", "/channels", "/experiments/checkout_button_test",
+    "/experiments/unknown_test", "/metadata", "/quality", "/health/ready", "/overview?device=phone", "/quality?x=1",
+    "/does-not-exist",
 ])
 def test_every_response_has_source_and_metric_version(client, path):
     body = client.get(API + path).json()
@@ -377,11 +378,6 @@ def test_metadata(client, wh):
     assert body["allowed_values"]["devices"] == ["desktop", "mobile", "tablet"]
     assert "revenue" in body["allowed_values"]["product_sort"]
     assert body["last_refresh"]
-
-
-def test_experiment_stub_says_phase_6(client):
-    body = get_ok(client, "/experiments/checkout_test")
-    assert body["status"] == "not_available" and "Phase 6" in body["message"]
 
 
 def test_cors_only_for_vite_dev_server(client):

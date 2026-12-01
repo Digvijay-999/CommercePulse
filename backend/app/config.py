@@ -6,7 +6,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # The one place the metric version lives. A test checks it equals docs/metric-definitions.md.
-METRIC_VERSION = "1.1.0"
+METRIC_VERSION = "1.2.0"
 
 SOURCE = os.environ.get("COMMERCEPULSE_SOURCE", "synthetic")
 if SOURCE not in ("synthetic", "ga4"):
