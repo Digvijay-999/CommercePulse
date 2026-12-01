@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import duckdb
 import pytest
-
 from app import config, db
 
 API = "/api/v1"
@@ -31,8 +30,10 @@ def sql_params(q: dict) -> dict:
 
 
 def where(date_col: str) -> str:
-    return (f"{date_col} between $start::date and $end::date"
-            " and ($device is null or device_category = $device) and ($channel is null or channel = $channel)")
+    return (
+        f"{date_col} between $start::date and $end::date"
+        " and ($device is null or device_category = $device) and ($channel is null or channel = $channel)"
+    )
 
 
 def get_ok(client, path, **params):
@@ -43,22 +44,32 @@ def get_ok(client, path, **params):
 
 # ---------- Overview ----------
 
+
 @pytest.mark.parametrize("q", FILTER_COMBOS, ids=lambda q: ",".join(q.values()) or "defaults")
 def test_overview_kpis_match_independent_sql(client, wh, q):
     p = sql_params(q)
     sessions, users, converted = wh.execute(
-        f"select count(*), count(distinct user_id), count(*) filter (where has_purchase) from fct_sessions where {where('session_date')}",
+        "select count(*), count(distinct user_id), count(*) filter (where has_purchase)"
+        f" from fct_sessions where {where('session_date')}",
         p,
     ).fetchone()
     orders, revenue, aov = wh.execute(
         f"""select count(*), round(coalesce(sum(purchase_revenue), 0), 2)::double,
                    round(sum(purchase_revenue) / nullif(count(*), 0), 2)::double
-            from fct_orders where {where('order_date')}""",
+            from fct_orders where {where("order_date")}""",
         p,
     ).fetchone()
-    (conversion,) = wh.execute("select round($c / nullif($s, 0), 4)::double", {"c": converted, "s": sessions}).fetchone()
-    expected = {"sessions": sessions, "users": users, "orders": orders, "revenue": revenue,
-                "average_order_value": aov, "session_conversion_rate": conversion}
+    (conversion,) = wh.execute(
+        "select round($c / nullif($s, 0), 4)::double", {"c": converted, "s": sessions}
+    ).fetchone()
+    expected = {
+        "sessions": sessions,
+        "users": users,
+        "orders": orders,
+        "revenue": revenue,
+        "average_order_value": aov,
+        "session_conversion_rate": conversion,
+    }
 
     body = get_ok(client, "/overview", **q)
     assert body["kpis"] == expected
@@ -69,7 +80,7 @@ def test_overview_kpis_match_independent_sql(client, wh, q):
         f"""select sum(sessions), sum(orders), round(sum(revenue), 2)::double,
                    round(sum(revenue) / nullif(sum(orders), 0), 2)::double,
                    round(sum(converted_sessions) / nullif(sum(sessions), 0), 4)::double
-            from mart_daily_performance where {where('report_date')}""",
+            from mart_daily_performance where {where("report_date")}""",
         p,
     ).fetchone()
     assert mart == (sessions, orders, revenue, aov, conversion)
@@ -89,6 +100,7 @@ def test_revenue_has_no_float_noise(client):
 
 # ---------- Funnel ----------
 
+
 @pytest.mark.parametrize("q", FILTER_COMBOS[:3], ids=lambda q: ",".join(q.values()) or "defaults")
 def test_funnel_matches_session_level_sql(client, wh, q):
     r = wh.execute(
@@ -96,7 +108,7 @@ def test_funnel_matches_session_level_sql(client, wh, q):
                    count(*) filter (where f.reached_view), count(*) filter (where f.reached_cart),
                    count(*) filter (where f.reached_checkout), count(*) filter (where f.reached_purchase)
             from fct_sessions s join int_session_funnel f using (user_id, session_id)
-            where {where('s.session_date')}""",
+            where {where("s.session_date")}""",
         sql_params(q),
     ).fetchone()
     body = get_ok(client, "/funnel", **q)
@@ -120,13 +132,16 @@ FIRST_ORDERS = """
 def cohort_sql(wh):
     """Independent cohort numbers from fct_orders: buyers per cohort month, repeat buyers per (cohort, month)."""
     users = dict(wh.sql(f"select cohort_month::varchar, count(*) from ({FIRST_ORDERS}) group by 1").fetchall())
-    repeats = {(c, m): n for c, m, n in wh.sql(
-        f"""select f.cohort_month::varchar,
+    repeats = {
+        (c, m): n
+        for c, m, n in wh.sql(
+            f"""select f.cohort_month::varchar,
                    date_diff('month', f.cohort_month, date_trunc('month', o.order_date)) as month_number,
                    count(distinct o.user_id)
             from fct_orders o join ({FIRST_ORDERS}) f using (user_id)
             group by 1, 2 having month_number > 0"""
-    ).fetchall()}
+        ).fetchall()
+    }
     return users, repeats
 
 
@@ -157,29 +172,38 @@ def test_incomplete_cohort_cells_are_null_not_zero(client):
 
 
 def test_cohort_filters_use_first_order_device(client, wh):
-    expected = dict(wh.sql(
-        f"select cohort_month::varchar, count(*) from ({FIRST_ORDERS}) where device = 'mobile' group by 1"
-    ).fetchall())
+    expected = dict(
+        wh.sql(
+            f"select cohort_month::varchar, count(*) from ({FIRST_ORDERS}) where device = 'mobile' group by 1"
+        ).fetchall()
+    )
     cells = get_ok(client, "/cohorts", device="mobile")["cells"]
     assert {c["cohort_month"]: c["cohort_users"] for c in cells if c["month_number"] == 1} == expected
 
 
 # ---------- Products ----------
 
+
 def product_sql(wh, q: dict, order_by: str = "revenue desc, item_id") -> list[dict]:
     p = sql_params(q) | {"category": q.get("category")}
     cur = wh.execute(
         f"""select i.item_id, sum(i.quantity)::bigint as units_sold, round(sum(i.item_revenue), 2)::double as revenue
             from fct_order_items i join fct_orders o using (order_id)
-            where {where('o.order_date')} and ($category is null or i.item_category = $category)
+            where {where("o.order_date")} and ($category is null or i.item_category = $category)
             group by i.item_id order by {order_by}""",
         p,
     )
-    return [dict(zip(("item_id", "units_sold", "revenue"), r)) for r in cur.fetchall()]
+    return [dict(zip(("item_id", "units_sold", "revenue"), r, strict=True)) for r in cur.fetchall()]
 
 
-@pytest.mark.parametrize("q", [{}, {"category": "Books", "device": "desktop"},
-                               {"start_date": "2026-09-01", "end_date": "2026-09-30", "channel": "Direct"}])
+@pytest.mark.parametrize(
+    "q",
+    [
+        {},
+        {"category": "Books", "device": "desktop"},
+        {"start_date": "2026-09-01", "end_date": "2026-09-30", "channel": "Direct"},
+    ],
+)
 def test_products_match_item_level_sql(client, wh, q):
     expected = product_sql(wh, q)
     body = get_ok(client, "/products", page_size=100, **q)
@@ -199,9 +223,13 @@ def test_products_pagination_and_sorting(client, wh):
         seen += [i["item_id"] for i in body["items"]]
     assert seen == expected  # every product exactly once, no overlap between pages
     assert get_ok(client, "/products", page=99)["items"] == []
-    units = [i["units_sold"] for i in get_ok(client, "/products", sort="units_sold", order="asc", page_size=100)["items"]]
+    units = [
+        i["units_sold"] for i in get_ok(client, "/products", sort="units_sold", order="asc", page_size=100)["items"]
+    ]
     assert units == sorted(units)
-    names = {r[0]: r[1] for r in wh.sql("select item_id, any_value(item_name) from fct_order_items group by 1").fetchall()}
+    names = {
+        r[0]: r[1] for r in wh.sql("select item_id, any_value(item_name) from fct_order_items group by 1").fetchall()
+    }
     items = get_ok(client, "/products", sort="item_name", order="asc", page_size=100)["items"]
     assert [i["item_name"] for i in items] == sorted(i["item_name"] for i in items)
     assert all(i["item_name"] == names[i["item_id"]] for i in items)
@@ -222,15 +250,26 @@ def test_empty_result_gives_null_rates_not_zero(client, wh):
 
 # ---------- Channels ----------
 
+
 def test_channels_match_independent_sql(client, wh):
     q = {"start_date": "2026-06-01", "end_date": "2026-08-31", "device": "mobile"}
     p = sql_params(q)
-    sessions = {c: (s, conv) for c, s, conv in wh.execute(
-        f"select channel, count(*), count(*) filter (where has_purchase) from fct_sessions where {where('session_date')} group by 1", p
-    ).fetchall()}
-    orders = {c: (n, rev) for c, n, rev in wh.execute(
-        f"select channel, count(*), round(sum(purchase_revenue), 2)::double from fct_orders where {where('order_date')} group by 1", p
-    ).fetchall()}
+    sessions = {
+        c: (s, conv)
+        for c, s, conv in wh.execute(
+            "select channel, count(*), count(*) filter (where has_purchase)"
+            f" from fct_sessions where {where('session_date')} group by 1",
+            p,
+        ).fetchall()
+    }
+    orders = {
+        c: (n, rev)
+        for c, n, rev in wh.execute(
+            "select channel, count(*), round(sum(purchase_revenue), 2)::double"
+            f" from fct_orders where {where('order_date')} group by 1",
+            p,
+        ).fetchall()
+    }
     body = get_ok(client, "/channels", **q)
     assert {c["channel"] for c in body["channels"]} == set(sessions)
     for c in body["channels"]:
@@ -242,31 +281,35 @@ def test_channels_match_independent_sql(client, wh):
 
 # ---------- Validation: 422 ----------
 
-@pytest.mark.parametrize("path,params", [
-    ("/overview", {"start_date": "2026-13-01"}),                         # not a date
-    ("/overview", {"end_date": "yesterday"}),                            # not a date
-    ("/overview", {"start_date": "2026-07-01", "end_date": "2026-06-01"}),  # start after end
-    ("/overview", {"start_date": "2025-01-01"}),                         # outside coverage
-    ("/overview", {"end_date": "2027-01-01"}),                           # outside coverage
-    ("/overview", {"device": "phone"}),                                  # unknown device
-    ("/funnel", {"channel": "Carrier Pigeon"}),                          # unknown channel
-    ("/products", {"category": "Weapons"}),                              # unknown category
-    ("/products", {"sort": "price"}),                                    # sort field not in the whitelist
-    ("/products", {"sort": "revenue; DROP TABLE x"}),                    # injection-style sort
-    ("/products", {"order": "sideways"}),
-    ("/products", {"page_size": 101}),                                   # page_size too big
-    ("/products", {"page": 0}),
-    ("/products", {"page": 10**18}),                                    # would overflow OFFSET
-    ("/overview", {"device": "mobile' OR '1'='1"}),                      # injection-style filter
-    ("/channels", {"channel": "Direct'; DROP TABLE fct_orders; --"}),
-    ("/overview", {"category": "Books"}),                                # category only applies to /products
-    ("/overview", {"devce": "mobile"}),                                  # typo: unknown parameter
-    ("/experiments/DROP TABLE x", {}),                                   # experiment id must be a slug
-    ("/quality", {"device": "mobile"}),                                  # /quality takes no parameters
-    ("/metadata", {"device": "mobile"}),                                 # nor do these three
-    ("/experiments/checkout_button_test", {"start_date": "2026-06-01"}),
-    ("/health/ready", {"verbose": "1"}),
-])
+
+@pytest.mark.parametrize(
+    "path,params",
+    [
+        ("/overview", {"start_date": "2026-13-01"}),  # not a date
+        ("/overview", {"end_date": "yesterday"}),  # not a date
+        ("/overview", {"start_date": "2026-07-01", "end_date": "2026-06-01"}),  # start after end
+        ("/overview", {"start_date": "2025-01-01"}),  # outside coverage
+        ("/overview", {"end_date": "2027-01-01"}),  # outside coverage
+        ("/overview", {"device": "phone"}),  # unknown device
+        ("/funnel", {"channel": "Carrier Pigeon"}),  # unknown channel
+        ("/products", {"category": "Weapons"}),  # unknown category
+        ("/products", {"sort": "price"}),  # sort field not in the whitelist
+        ("/products", {"sort": "revenue; DROP TABLE x"}),  # injection-style sort
+        ("/products", {"order": "sideways"}),
+        ("/products", {"page_size": 101}),  # page_size too big
+        ("/products", {"page": 0}),
+        ("/products", {"page": 10**18}),  # would overflow OFFSET
+        ("/overview", {"device": "mobile' OR '1'='1"}),  # injection-style filter
+        ("/channels", {"channel": "Direct'; DROP TABLE fct_orders; --"}),
+        ("/overview", {"category": "Books"}),  # category only applies to /products
+        ("/overview", {"devce": "mobile"}),  # typo: unknown parameter
+        ("/experiments/DROP TABLE x", {}),  # experiment id must be a slug
+        ("/quality", {"device": "mobile"}),  # /quality takes no parameters
+        ("/metadata", {"device": "mobile"}),  # nor do these three
+        ("/experiments/checkout_button_test", {"start_date": "2026-06-01"}),
+        ("/health/ready", {"verbose": "1"}),
+    ],
+)
 def test_invalid_input_returns_422(client, path, params):
     r = client.get(API + path, params=params)
     assert r.status_code == 422, r.text
@@ -288,6 +331,7 @@ def test_injection_attempts_change_nothing(client, wh):
 
 
 # ---------- Quality ----------
+
 
 def test_quality_matches_quality_summary(client, wh):
     expected = wh.sql(
@@ -312,6 +356,7 @@ def test_quality_shows_every_planted_row(client):
 
 
 # ---------- Read-only and availability ----------
+
 
 def test_connection_is_read_only():
     con = db.connect()
@@ -355,11 +400,25 @@ def test_half_built_warehouse_returns_503(client, monkeypatch, tmp_path):
 
 # ---------- Every response: source + metric_version ----------
 
-@pytest.mark.parametrize("path", [
-    "/overview", "/funnel", "/cohorts", "/products", "/channels", "/experiments/checkout_button_test",
-    "/experiments/unknown_test", "/metadata", "/quality", "/health/ready", "/overview?device=phone", "/quality?x=1",
-    "/does-not-exist",
-])
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/overview",
+        "/funnel",
+        "/cohorts",
+        "/products",
+        "/channels",
+        "/experiments/checkout_button_test",
+        "/experiments/unknown_test",
+        "/metadata",
+        "/quality",
+        "/health/ready",
+        "/overview?device=phone",
+        "/quality?x=1",
+        "/does-not-exist",
+    ],
+)
 def test_every_response_has_source_and_metric_version(client, path):
     body = client.get(API + path).json()
     assert body["source"] == config.SOURCE
@@ -390,8 +449,17 @@ def test_cors_only_for_vite_dev_server(client):
 
 def test_docs_list_every_endpoint(client):
     paths = client.get("/openapi.json").json()["paths"]
-    expected = ["overview", "funnel", "cohorts", "products", "channels", "experiments/{experiment_id}",
-                "metadata", "quality", "health/ready"]
+    expected = [
+        "overview",
+        "funnel",
+        "cohorts",
+        "products",
+        "channels",
+        "experiments/{experiment_id}",
+        "metadata",
+        "quality",
+        "health/ready",
+    ]
     assert sorted(paths) == sorted(f"{API}/{p}" for p in expected)
     for p in paths.values():
         assert p["get"]["summary"] and p["get"]["description"]
@@ -416,9 +484,8 @@ def test_old_or_empty_warehouse_returns_503(client, monkeypatch, tmp_path):
 
 
 def test_unexpected_error_still_has_envelope(monkeypatch, tmp_path):
-    from fastapi.testclient import TestClient
-
     from app.main import app
+    from fastapi.testclient import TestClient
 
     bad = tmp_path / "manifest.json"
     bad.write_text("{not json", encoding="utf-8")

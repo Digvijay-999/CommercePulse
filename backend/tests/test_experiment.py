@@ -6,7 +6,6 @@ from statistics import NormalDist
 
 import pyarrow.parquet as pq
 import pytest
-
 from app import config
 
 API = "/api/v1"
@@ -20,8 +19,11 @@ def expected():
     assignments = pq.read_table(RAW / "experiment_assignments.parquet").to_pylist()
     events = pq.read_table(RAW / "experiment_events.parquet").to_pylist()
     assigned = {a["user_id"]: a for a in assignments if a["experiment_id"] == EXPERIMENT}
-    converted = {e["user_id"] for e in events
-                 if e["experiment_id"] == EXPERIMENT and e["event_timestamp"] > assigned[e["user_id"]]["assigned_at"]}
+    converted = {
+        e["user_id"]
+        for e in events
+        if e["experiment_id"] == EXPERIMENT and e["event_timestamp"] > assigned[e["user_id"]]["assigned_at"]
+    }
     n = {v: sum(a["variant"] == v for a in assigned.values()) for v in ("control", "treatment")}
     x = {v: sum(a["variant"] == v and u in converted for u, a in assigned.items()) for v in ("control", "treatment")}
     p = {v: x[v] / n[v] for v in n}
@@ -29,9 +31,18 @@ def expected():
     se = math.sqrt(sum(p[v] * (1 - p[v]) / n[v] for v in n))
     z = NormalDist().inv_cdf(0.975)  # 1.959963984...
     total = n["control"] + n["treatment"]
-    return {"n": n, "x": x, "p": p, "diff": diff, "rel": diff / p["control"], "se": se,
-            "lower": diff - z * se, "upper": diff + z * se,
-            "share": n["control"] / total, "srm_z": (n["control"] - total / 2) / math.sqrt(total / 4)}
+    return {
+        "n": n,
+        "x": x,
+        "p": p,
+        "diff": diff,
+        "rel": diff / p["control"],
+        "se": se,
+        "lower": diff - z * se,
+        "upper": diff + z * se,
+        "share": n["control"] / total,
+        "srm_z": (n["control"] - total / 2) / math.sqrt(total / 4),
+    }
 
 
 @pytest.fixture(scope="module")
@@ -54,8 +65,11 @@ def test_numbers_equal_independent_python(body, expected):
     assert ci["level"] == 0.95
     # The SQL uses z = 1.959964 (6 decimals), NormalDist gives 1.95996398...: same to far below 4 decimals.
     assert (ci["lower"], ci["upper"]) == (round(expected["lower"], 4), round(expected["upper"], 4))
-    assert body["sample_ratio"] == {"control_share": round(expected["share"], 4),
-                                    "z": round(expected["srm_z"], 2), "ok": abs(expected["srm_z"]) <= 3.29}
+    assert body["sample_ratio"] == {
+        "control_share": round(expected["share"], 4),
+        "z": round(expected["srm_z"], 2),
+        "ok": abs(expected["srm_z"]) <= 3.29,
+    }
 
 
 def test_treatment_beats_control_with_interval_reported(body):

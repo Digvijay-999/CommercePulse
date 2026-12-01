@@ -17,7 +17,7 @@ Run from the repo root:
 
 import argparse
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -65,21 +65,30 @@ def make_experiment(rng, n_users, start, days):
 
 def write_parquet(assignments, events, out):
     n_a, n_e = len(assignments["user"]), len(events["user"])
-    user_id = lambda ids: pa.array([f"exp_{u:06d}" for u in ids], pa.string())
-    ts = lambda values: pa.array(values, pa.timestamp("us", tz="UTC"))
-    assignments_table = pa.table({
-        "experiment_id": pa.array([EXPERIMENT_ID] * n_a, pa.string()),
-        "user_id": user_id(assignments["user"]),
-        "variant": pa.array([VARIANTS[int(t)] for t in assignments["is_treatment"]], pa.string()),
-        "assigned_at": ts(assignments["assigned_at"]),
-    })
-    events_table = pa.table({
-        "event_id": pa.array([f"exp_evt_{i:07d}" for i in range(1, n_e + 1)], pa.string()),
-        "experiment_id": pa.array([EXPERIMENT_ID] * n_e, pa.string()),
-        "user_id": user_id(events["user"]),
-        "event_timestamp": ts(events["event_timestamp"]),
-        "event_name": pa.array(["purchase"] * n_e, pa.string()),
-    })
+
+    def user_id(ids):
+        return pa.array([f"exp_{u:06d}" for u in ids], pa.string())
+
+    def ts(values):
+        return pa.array(values, pa.timestamp("us", tz="UTC"))
+
+    assignments_table = pa.table(
+        {
+            "experiment_id": pa.array([EXPERIMENT_ID] * n_a, pa.string()),
+            "user_id": user_id(assignments["user"]),
+            "variant": pa.array([VARIANTS[int(t)] for t in assignments["is_treatment"]], pa.string()),
+            "assigned_at": ts(assignments["assigned_at"]),
+        }
+    )
+    events_table = pa.table(
+        {
+            "event_id": pa.array([f"exp_evt_{i:07d}" for i in range(1, n_e + 1)], pa.string()),
+            "experiment_id": pa.array([EXPERIMENT_ID] * n_e, pa.string()),
+            "user_id": user_id(events["user"]),
+            "event_timestamp": ts(events["event_timestamp"]),
+            "event_name": pa.array(["purchase"] * n_e, pa.string()),
+        }
+    )
     pq.write_table(assignments_table, out / "experiment_assignments.parquet")
     pq.write_table(events_table, out / "experiment_events.parquet")
     return {"experiment_assignments.parquet": n_a, "experiment_events.parquet": n_e}
@@ -90,10 +99,18 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="random seed (default: %(default)s)")
     parser.add_argument("--users", type=int, default=20_000, help="users in the experiment (default: %(default)s)")
     parser.add_argument("--days", type=int, default=28, help="days users are assigned on (default: %(default)s)")
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2026, 10, 1),
-                        help="first assignment day, YYYY-MM-DD (default: %(default)s)")
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "raw" / "experiment",
-                        help="output folder (default: data/raw/experiment)")
+    parser.add_argument(
+        "--start-date",
+        type=date.fromisoformat,
+        default=date(2026, 10, 1),
+        help="first assignment day, YYYY-MM-DD (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=REPO_ROOT / "data" / "raw" / "experiment",
+        help="output folder (default: data/raw/experiment)",
+    )
     args = parser.parse_args(argv)
     if args.seed < 0 or args.users < 2 or args.days < 1:
         parser.error("--seed must be >= 0, --users >= 2, --days >= 1")
@@ -118,7 +135,7 @@ def main(argv=None):
         "seed": args.seed,
         "start_date": args.start_date.isoformat(),
         "end_date": (args.start_date + timedelta(days=args.days - 1)).isoformat(),
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),  # only field that varies
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),  # only field that varies
         "parameters": {"users": args.users, "days": args.days, "conversion_window_days": CONVERSION_WINDOW_DAYS},
         "true_conversion_rate": TRUE_CONVERSION_RATE,
         "row_counts": row_counts,
@@ -130,8 +147,10 @@ def main(argv=None):
     for file, rows in row_counts.items():
         print(f"  {file}: {rows:,} rows")
     for arm, v in arms.items():
-        print(f"  {arm}: {v['users']:,} users, {v['converted_users']:,} converted "
-              f"({v['converted_users'] / max(v['users'], 1):.2%}; true rate {TRUE_CONVERSION_RATE[arm]:.0%})")
+        print(
+            f"  {arm}: {v['users']:,} users, {v['converted_users']:,} converted "
+            f"({v['converted_users'] / max(v['users'], 1):.2%}; true rate {TRUE_CONVERSION_RATE[arm]:.0%})"
+        )
 
 
 if __name__ == "__main__":

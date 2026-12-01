@@ -31,14 +31,31 @@ EXPECTED_OUT_OF_ORDER_SESSIONS = 20  # valid sessions with checkout before add_t
 STRING, MONEY = "string", "decimal128(12, 2)"
 EXPECTED_SCHEMAS = {
     "raw_events.parquet": [
-        ("event_id", STRING), ("source", STRING), ("event_timestamp", "timestamp[us, tz=UTC]"),
-        ("event_date", "date32[day]"), ("event_name", STRING), ("user_id", STRING), ("session_id", STRING),
-        ("device_category", STRING), ("country", STRING), ("traffic_source", STRING), ("traffic_medium", STRING),
-        ("traffic_campaign", STRING), ("transaction_id", STRING), ("purchase_revenue", MONEY), ("currency", STRING),
+        ("event_id", STRING),
+        ("source", STRING),
+        ("event_timestamp", "timestamp[us, tz=UTC]"),
+        ("event_date", "date32[day]"),
+        ("event_name", STRING),
+        ("user_id", STRING),
+        ("session_id", STRING),
+        ("device_category", STRING),
+        ("country", STRING),
+        ("traffic_source", STRING),
+        ("traffic_medium", STRING),
+        ("traffic_campaign", STRING),
+        ("transaction_id", STRING),
+        ("purchase_revenue", MONEY),
+        ("currency", STRING),
     ],
     "raw_event_items.parquet": [
-        ("event_id", STRING), ("item_index", "int32"), ("item_id", STRING), ("item_name", STRING),
-        ("item_category", STRING), ("price", MONEY), ("quantity", "int32"), ("item_revenue", MONEY),
+        ("event_id", STRING),
+        ("item_index", "int32"),
+        ("item_id", STRING),
+        ("item_name", STRING),
+        ("item_category", STRING),
+        ("price", MONEY),
+        ("quantity", "int32"),
+        ("item_revenue", MONEY),
     ],
 }
 
@@ -94,7 +111,10 @@ def test_manifest_row_counts_match_parquet(run):
 
 
 def test_tiny_run_works(tmp_path):
-    """1 user, 1 session, 1 day. With seed 1 nobody views a product, so there are zero item rows (this used to crash)."""
+    """1 user, 1 session, 1 day. With seed 1 nobody views a product, so there are zero item rows.
+
+    (This used to crash.)
+    """
     out = generate(tmp_path / "tiny", seed=1, size=["--users", "1", "--sessions", "1", "--days", "1"])
     row_counts = read_manifest(out)["row_counts"]
     for name in PARQUET_FILES:
@@ -166,7 +186,8 @@ def test_purchase_revenue_equals_sum_of_items(run, con):
 
     rows, distinct_ids, distinct_rows = con.sql(
         """
-        select count(*), count(distinct event_id), (select count(*) from (select distinct * from ev where event_name = 'purchase'))
+        select count(*), count(distinct event_id),
+            (select count(*) from (select distinct * from ev where event_name = 'purchase'))
         from ev where event_name = 'purchase'
         """
     ).fetchone()

@@ -3,7 +3,7 @@ parameter). Step 2: `check_against_warehouse` checks the values the data decides
 devices/channels/categories). Both steps answer 422 in the same format."""
 
 from datetime import date
-from enum import Enum
+from enum import StrEnum
 from typing import Annotated, Literal
 
 import duckdb
@@ -35,7 +35,7 @@ class Filters(BaseModel):
         return self
 
 
-class ProductSort(str, Enum):
+class ProductSort(StrEnum):
     revenue = "revenue"
     units_sold = "units_sold"
     item_name = "item_name"
@@ -46,7 +46,9 @@ class ProductSort(str, Enum):
 class ProductFilters(Filters):
     """Filters for /products: the shared ones plus category, pagination and sorting."""
 
-    category: str | None = Field(None, max_length=100, description="Product category. See /metadata.", examples=["Books"])
+    category: str | None = Field(
+        None, max_length=100, description="Product category. See /metadata.", examples=["Books"]
+    )
     # le: keeps (page - 1) * page_size far below DuckDB's 64-bit OFFSET limit
     page: int = Field(1, ge=1, le=100_000, description="Page number, starting at 1.", examples=[1])
     page_size: int = Field(25, ge=1, le=100, description="Rows per page (1 to 100).", examples=[25])

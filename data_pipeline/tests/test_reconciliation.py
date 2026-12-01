@@ -2,8 +2,9 @@
 the dbt-built warehouse. The raw side uses its own in-memory DuckDB connection, so it can never
 read a dbt model by accident.
 
-Needs generated data AND a built warehouse: run `uv run poe refresh` (or `poe pipeline`; a plain `poe build` also
-needs `poe generate` + `poe generate-experiment` first, because quality_summary includes the experiment's sample-ratio row).
+Needs generated data AND a built warehouse: run `uv run poe refresh` (or `poe pipeline`; a plain `poe build`
+also needs `poe generate` + `poe generate-experiment` first, because quality_summary includes the experiment's
+sample-ratio row).
 """
 
 import copy
@@ -100,7 +101,9 @@ def test_every_raw_event_row_is_accounted_for(raw, warehouse, manifest):
         from usable
         """
     ).fetchone()
-    by_status = dict(warehouse.sql("select row_status, count(*) from int_events_flagged group by row_status").fetchall())
+    by_status = dict(
+        warehouse.sql("select row_status, count(*) from int_events_flagged group by row_status").fetchall()
+    )
     kept_rows = warehouse.sql("select count(*) from int_session_events").fetchone()[0]
     sessions = warehouse.sql("select count(*) from fct_sessions").fetchone()[0]
 
@@ -138,6 +141,7 @@ def test_reconcile_catches_a_mismatch(manifest, warehouse, capsys):
 
 # ---------- Experiment: separate dataset, never in the observational tables ----------
 
+
 def test_experiment_reconciles_and_stays_separate(warehouse):
     """reconcile.py's experiment checks are all green (manifest -> raw -> staging -> mart, 0 experiment users in
     observational raw data and facts)."""
@@ -153,9 +157,12 @@ def test_no_table_mixes_experiment_and_observational_users(warehouse):
     """Every warehouse table with a user_id column holds only one kind of user: experiment tables only exp_ ids,
     every other table only usr_ ids. (Observational marts have no user_id; their totals equal the observational raw
     rows, see test_orders_and_revenue_match_raw and reconcile.py.)"""
-    tables = [t for (t,) in warehouse.sql(
-        "select table_name from information_schema.columns where column_name = 'user_id' order by table_name"
-    ).fetchall()]
+    tables = [
+        t
+        for (t,) in warehouse.sql(
+            "select table_name from information_schema.columns where column_name = 'user_id' order by table_name"
+        ).fetchall()
+    ]
     assert {"stg_experiment_assignments", "int_experiment_users", "fct_sessions", "fct_orders"} <= set(tables)
     for table in tables:
         prefix, other = ("exp_", "usr_") if "experiment" in table else ("usr_", "exp_")

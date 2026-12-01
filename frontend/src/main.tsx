@@ -1,17 +1,19 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { ApiError } from "./api/client";
 import { App } from "./App";
-import { Channels } from "./pages/Channels";
-import { Cohorts } from "./pages/Cohorts";
-import { Experiment } from "./pages/Experiment";
-import { Funnel } from "./pages/Funnel";
-import { Overview } from "./pages/Overview";
-import { Products } from "./pages/Products";
-import { Quality } from "./pages/Quality";
 import "./index.css";
+
+// Each page is its own chunk, downloaded the first time it is opened (keeps the first load small).
+const Channels = lazy(() => import("./pages/Channels").then((m) => ({ default: m.Channels })));
+const Cohorts = lazy(() => import("./pages/Cohorts").then((m) => ({ default: m.Cohorts })));
+const Experiment = lazy(() => import("./pages/Experiment").then((m) => ({ default: m.Experiment })));
+const Funnel = lazy(() => import("./pages/Funnel").then((m) => ({ default: m.Funnel })));
+const Overview = lazy(() => import("./pages/Overview").then((m) => ({ default: m.Overview })));
+const Products = lazy(() => import("./pages/Products").then((m) => ({ default: m.Products })));
+const Quality = lazy(() => import("./pages/Quality").then((m) => ({ default: m.Quality })));
 
 const queryClient = new QueryClient({
   defaultOptions: {

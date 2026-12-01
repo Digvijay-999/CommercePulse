@@ -1,4 +1,5 @@
 // The layout around every page: header, navigation, filters, then the current page (<Outlet />).
+import { Suspense } from "react";
 import { NavLink, Outlet, useSearchParams } from "react-router";
 import { FilterBar } from "./components/FilterBar";
 import { Header } from "./components/Header";
@@ -29,7 +30,10 @@ export function App() {
       </nav>
       <main>
         <FilterBar />
-        <Outlet />
+        {/* Pages are lazy-loaded (main.tsx): show the same loading line as a Panel while a page's code downloads. */}
+        <Suspense fallback={<p className="state" role="status">Loading…</p>}>
+          <Outlet />
+        </Suspense>
       </main>
     </>
   );

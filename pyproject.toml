@@ -17,6 +17,7 @@ dev = [
     "httpx2>=2.16.2",
     "poethepoet>=0.49.0",
     "pytest>=9.2.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
@@ -45,6 +46,23 @@ docs = { cmd = "dbt docs generate --static --project-dir data_pipeline/dbt --pro
 api = { cmd = "uvicorn app.main:app --app-dir backend --reload --reload-dir backend --port 8000", help = "Start the read-only API on http://localhost:8000 (docs: /docs), reloads on code changes" }
 # Runs Vite through `node` because poe can't start `npm` on Windows (there it's npm.cmd, a script, not a program).
 web = { cmd = "node frontend/node_modules/vite/bin/vite.js frontend", help = "Start the dashboard on http://localhost:5173 (needs `npm install` in frontend/ once, and `poe api` running)" }
+lint-check = { cmd = "ruff check .", help = "Ruff lint (Python)" }
+format-check = { cmd = "ruff format --check .", help = "Ruff: are all Python files formatted?" }
+lint = { sequence = ["lint-check", "format-check"], help = "Ruff lint + format check (what CI runs)" }
+fmt = { shell = "ruff check --fix . && ruff format .", help = "Auto-fix lint findings and format all Python files" }
 peek = { cmd = "python data_pipeline/scripts/peek.py", help = "Print raw event counts by event_name" }
 up = { cmd = "docker compose up --build", help = "Build and start the whole stack in Docker (dashboard: http://localhost:8080); Ctrl+C stops it" }
 down = { cmd = "docker compose down", help = "Stop and remove the Docker containers (add -v to also delete the data volume)" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["data_pipeline/dbt/target", "data_pipeline/dbt/dbt_packages", "frontend", "*.md"]  # md: teaching snippets in docs stay as written
+
+[tool.ruff.lint]
+# E/F = pycodestyle + pyflakes (real errors), I = sorted imports, UP = modern Python syntax, B = likely bugs
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency injection is meant to be written as a default argument
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

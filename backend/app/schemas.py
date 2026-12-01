@@ -59,7 +59,9 @@ class CohortCell(BaseModel):
     cohort_users: int = Field(examples=[812])
     is_complete: bool = Field(description="False: month not fully in the data yet. Show as incomplete, not 0%.")
     repeat_buyers: int | None = Field(description="Null when is_complete is false.", examples=[64])
-    repeat_rate: float | None = Field(description="repeat_buyers / cohort_users; null when incomplete.", examples=[0.0788])
+    repeat_rate: float | None = Field(
+        description="repeat_buyers / cohort_users; null when incomplete.", examples=[0.0788]
+    )
 
 
 class Cohorts(Envelope):
@@ -109,8 +111,12 @@ class ExperimentArm(BaseModel):
 
 class ConfidenceInterval(BaseModel):
     level: float = Field(examples=[0.95])
-    lower: float | None = Field(description="Lower end for the absolute lift (rate units), 4 decimals.", examples=[0.0157])
-    upper: float | None = Field(description="Upper end for the absolute lift (rate units), 4 decimals.", examples=[0.033])
+    lower: float | None = Field(
+        description="Lower end for the absolute lift (rate units), 4 decimals.", examples=[0.0157]
+    )
+    upper: float | None = Field(
+        description="Upper end for the absolute lift (rate units), 4 decimals.", examples=[0.033]
+    )
 
 
 class SampleRatio(BaseModel):
@@ -134,7 +140,9 @@ class Experiment(Envelope):
     arms: list[ExperimentArm] = Field(description="Control first, then treatment.")
     absolute_lift: float | None = Field(description="treatment rate - control rate, 4 decimals.", examples=[0.0243])
     relative_lift: float | None = Field(description="absolute_lift / control rate, 4 decimals.", examples=[0.2502])
-    standard_error: float | None = Field(description="Standard error of the absolute lift, 6 decimals.", examples=[0.00441])
+    standard_error: float | None = Field(
+        description="Standard error of the absolute lift, 6 decimals.", examples=[0.00441]
+    )
     confidence_interval: ConfidenceInterval
     sample_ratio: SampleRatio
     method: ExperimentMethod
@@ -164,7 +172,9 @@ class QualityCheck(BaseModel):
     severity: str = Field(description="'error' for structural checks, 'warn' for tolerated ones.")
     rows_affected: int = Field(examples=[25])
     revenue_affected: float | None = Field(description="Purchase revenue on the affected rows, where meaningful.")
-    expected_count: int | None = Field(description="0 for structural, the planted count for tolerated, null if unknown.")
+    expected_count: int | None = Field(
+        description="0 for structural, the planted count for tolerated, null if unknown."
+    )
     status: str = Field(description="'pass', 'warn' or 'fail'.", examples=["warn"])
     description: str
 

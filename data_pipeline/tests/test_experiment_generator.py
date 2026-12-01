@@ -14,8 +14,11 @@ FILES = ["experiment_assignments.parquet", "experiment_events.parquet"]
 
 
 def generate(out, seed=20261201, users=4000):
-    subprocess.run([sys.executable, str(GENERATOR), "--seed", str(seed), "--users", str(users), "--out", str(out)],
-                   check=True, capture_output=True)
+    subprocess.run(
+        [sys.executable, str(GENERATOR), "--seed", str(seed), "--users", str(users), "--out", str(out)],
+        check=True,
+        capture_output=True,
+    )
     return out
 
 
@@ -41,12 +44,17 @@ def test_manifest_matches_parquet(run):
     con = duckdb.connect()
     a, e = (str(run / f) for f in FILES)
     for f in FILES:
-        assert con.execute("select count(*) from read_parquet($p)", {"p": str(run / f)}).fetchone()[0] == m["row_counts"][f]
-    per_arm = dict(con.execute(
-        f"""select variant, {{'users': count(*), 'converted_users': count(*) filter (where user_id in
+        assert (
+            con.execute("select count(*) from read_parquet($p)", {"p": str(run / f)}).fetchone()[0]
+            == m["row_counts"][f]
+        )
+    per_arm = dict(
+        con.execute(
+            f"""select variant, {{'users': count(*), 'converted_users': count(*) filter (where user_id in
                    (select user_id from read_parquet('{e}')))}}
             from read_parquet('{a}') group by variant"""
-    ).fetchall())
+        ).fetchall()
+    )
     assert per_arm == m["arms"]
 
 
