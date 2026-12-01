@@ -133,3 +133,37 @@ def test_reconcile_catches_a_mismatch(manifest, warehouse, capsys):
     assert [name for _, name, expected, actual in bad if expected != actual] == ["raw_events rows = manifest"]
     assert reconcile.print_table(bad) == 1
     assert "FAIL" in capsys.readouterr().out
+
+
+# ---------- Experiment: separate dataset, never in the observational tables ----------
+
+def test_experiment_reconciles_and_stays_separate(warehouse):
+    """reconcile.py's experiment checks are all green (manifest -> raw -> staging -> mart, 0 experiment users in
+    observational raw data and facts)."""
+    reconcile = load_reconcile()
+    experiment = json.loads((reconcile.EXPERIMENT_RAW / "manifest.json").read_text(encoding="utf-8"))
+    raw = reconcile.connect_raw()
+    checks = reconcile.collect_experiment_checks(experiment, raw, warehouse)
+    raw.close()
+    assert [name for _, name, expected, actual in checks if expected != actual] == []
+
+
+def test_no_table_mixes_experiment_and_observational_users(warehouse):
+    """Every warehouse table with a user_id column holds only one kind of user: experiment tables only exp_ ids,
+    every other table only usr_ ids. (Observational marts have no user_id; their totals equal the observational raw
+    rows, see test_orders_and_revenue_match_raw and reconcile.py.)"""
+    tables = [t for (t,) in warehouse.sql(
+        "select table_name from information_schema.columns where column_name = 'user_id' order by table_name"
+    ).fetchall()]
+    assert {"stg_experiment_assignments", "int_experiment_users", "fct_sessions", "fct_orders"} <= set(tables)
+    for table in tables:
+        prefix, other = ("exp_", "usr_") if "experiment" in table else ("usr_", "exp_")
+        mine, wrong = warehouse.sql(
+            f"select count(*) filter (where starts_with(user_id, '{prefix}')), "
+            f"count(*) filter (where starts_with(user_id, '{other}')) from {table}"
+        ).fetchone()
+        assert mine > 0 and wrong == 0, table
+
+
+def test_observational_raw_folder_has_no_experiment_files():
+    assert sorted(p.name for p in RAW.iterdir()) == ["manifest.json", "raw_event_items.parquet", "raw_events.parquet"]

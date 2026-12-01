@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: experiment
+    description: >
+      Raw Parquet files of the synthetic A/B test, written by data_pipeline/bootstrap/generate_experiment.py into
+      data/raw/experiment/. A separate dataset: it does not depend on COMMERCEPULSE_SOURCE and never feeds the
+      observational models. Column meanings: docs/data-dictionary.md ("Experiment data").
+    config:
+      meta:
+        # Same path trick as models/staging/_sources.yml: start at profiles.yml's folder, go up to the repo root.
+        external_location: "{{ flags.PROFILES_DIR }}/../../data/raw/experiment/{name}.parquet"
+    tables:
+      - name: experiment_assignments
+        description: "Grain: one row per experiment x user (which variant the coin flip gave them, and when)."
+      - name: experiment_events
+        description: "Grain: one row per purchase event of an assigned user."

@@ -55,7 +55,7 @@ def test_assignment_and_events_are_consistent(run):
     a, e = (str(run / f) for f in FILES)
     one_row_per_user, variants, ids_ok = con.execute(
         f"""select count(*) = count(distinct user_id), list(distinct variant order by variant),
-                   bool_and(user_id like 'exp\\_%' escape '\\') from read_parquet('{a}')"""
+                   bool_and(starts_with(user_id, 'exp_')) from read_parquet('{a}')"""
     ).fetchone()
     assert one_row_per_user and variants == ["control", "treatment"] and ids_ok
     # Every purchase belongs to an assigned user and happens after (within 7 days of) the assignment.

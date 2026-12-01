@@ -210,6 +210,14 @@ checks as (
     from session_steps as s
     left join session_revenue as r using (user_id, session_id)
     where s.has_purchase_event and not s.reached_purchase
+
+    union all
+    -- Structural: lopsided arms mean the random assignment is broken, so the experiment results can't be trusted.
+    select
+        'experiment_sample_ratio', 'structural',
+        count(*) filter (where not sample_ratio_ok), null, 0,
+        'Experiments whose arms are not about 50/50 (sample-ratio mismatch: |z| > 3.29, p < 0.001; see mart_experiment_results). Separate synthetic A/B dataset, not the observational data.'
+    from {{ ref('mart_experiment_results') }}
 )
 
 select

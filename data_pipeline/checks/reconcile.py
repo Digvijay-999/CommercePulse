@@ -3,6 +3,8 @@
 "Expected" numbers come from manifest.json or from hand-written SQL straight on the raw Parquet files
 (an in-memory DuckDB that can't see any dbt model). "Actual" numbers come from the dbt-built
 warehouse, opened read-only. Prints a PASS/FAIL table and exits with code 1 on any mismatch.
+The 'experiment' layer does the same for the synthetic A/B test (data/raw/experiment/) and proves none of its
+users reached the observational raw data or facts.
 
 Needs generated data and a built warehouse. Run from anywhere in the repo:  uv run poe reconcile
 """
@@ -18,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = os.environ.get("COMMERCEPULSE_SOURCE", "synthetic")
 RAW = REPO_ROOT / "data" / "raw" / SOURCE
 WAREHOUSE = REPO_ROOT / "data" / "warehouse" / f"{SOURCE}.duckdb"
+EXPERIMENT_RAW = REPO_ROOT / "data" / "raw" / "experiment"  # the synthetic A/B test, never mixed with RAW
 VALID_EVENT_NAMES = ("session_start", "page_view", "view_item", "add_to_cart", "begin_checkout", "purchase")
 
 # Raw-side building blocks, written independently of the dbt models.
@@ -181,6 +184,42 @@ def collect_checks(manifest, raw, wh):
     return checks
 
 
+def collect_experiment_checks(manifest, raw, wh):
+    """The synthetic A/B test: manifest -> raw -> staging -> mart, and proof it never reached the observational
+    tables. Returns (layer, check, expected, actual) like collect_checks."""
+    a, e = (str(EXPERIMENT_RAW / f) for f in ("experiment_assignments.parquet", "experiment_events.parquet"))
+    checks = []
+    raw_a, raw_e = raw.execute("select (select count(*) from read_parquet($a)), (select count(*) from read_parquet($e))",
+                               {"a": a, "e": e}).fetchone()
+    checks.append(("experiment", "assignments rows = manifest", manifest["row_counts"]["experiment_assignments.parquet"], raw_a))
+    checks.append(("experiment", "events rows = manifest", manifest["row_counts"]["experiment_events.parquet"], raw_e))
+    checks.append(("experiment", "stg_experiment_assignments rows = raw", raw_a,
+                   wh.sql("select count(*) from stg_experiment_assignments").fetchone()[0]))
+    checks.append(("experiment", "stg_experiment_events rows = raw", raw_e,
+                   wh.sql("select count(*) from stg_experiment_events").fetchone()[0]))
+    # Per arm straight from raw: users, and users with a purchase after their assignment.
+    raw_arms = dict(raw.execute(
+        """select variant, [count(*), count(*) filter (where exists (
+                      select 1 from read_parquet($e) as ev
+                      where ev.user_id = asg.user_id and ev.event_timestamp > asg.assigned_at))]
+           from read_parquet($a) as asg group by variant""", {"a": a, "e": e}).fetchall())
+    mart = wh.sql("""select control_users, control_conversions, treatment_users, treatment_conversions
+                     from mart_experiment_results where experiment_id = 'checkout_button_test'""").fetchone()
+    mart = mart or (None,) * 4
+    for i, arm in enumerate(("control", "treatment")):
+        checks.append(("experiment", f"{arm} users: raw = manifest", manifest["arms"][arm]["users"], raw_arms[arm][0]))
+        checks.append(("experiment", f"{arm} conversions: raw = manifest", manifest["arms"][arm]["converted_users"], raw_arms[arm][1]))
+        checks.append(("experiment", f"mart {arm} users = raw", raw_arms[arm][0], mart[2 * i]))
+        checks.append(("experiment", f"mart {arm} conversions = raw", raw_arms[arm][1], mart[2 * i + 1]))
+    # Isolation: no experiment user id in the observational raw file or facts.
+    raw_mixed = raw.sql("select count(*) from ev where starts_with(user_id, 'exp_')").fetchone()[0]
+    checks.append(("experiment", "experiment user ids in observational raw_events", 0, raw_mixed))
+    for table in ("fct_sessions", "fct_orders"):
+        mixed = wh.sql(f"select count(*) from {table} where user_id in (select user_id from stg_experiment_assignments)").fetchone()[0]
+        checks.append(("experiment", f"experiment users in {table}", 0, mixed))
+    return checks
+
+
 def print_table(checks):
     """Plain ASCII, so it prints in any Windows console."""
     header = ("LAYER", "CHECK", "EXPECTED", "ACTUAL", "RESULT")
@@ -196,7 +235,8 @@ def print_table(checks):
 
 
 def main():
-    for path, fix in [(RAW / "manifest.json", "uv run poe generate"), (WAREHOUSE, "uv run poe build")]:
+    for path, fix in [(RAW / "manifest.json", "uv run poe generate"),
+                      (EXPERIMENT_RAW / "manifest.json", "uv run poe generate-experiment"), (WAREHOUSE, "uv run poe build")]:
         if not path.exists():
             sys.exit(f"Missing {path}. Run: {fix}")
     manifest = json.loads((RAW / "manifest.json").read_text(encoding="utf-8"))
@@ -206,7 +246,8 @@ def main():
     raw = connect_raw()
     wh = duckdb.connect(str(WAREHOUSE), read_only=True)
     try:
-        checks = collect_checks(manifest, raw, wh)
+        experiment = json.loads((EXPERIMENT_RAW / "manifest.json").read_text(encoding="utf-8"))
+        checks = collect_checks(manifest, raw, wh) + collect_experiment_checks(experiment, raw, wh)
     finally:
         raw.close()
         wh.close()

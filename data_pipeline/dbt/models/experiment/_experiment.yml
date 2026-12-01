@@ -1,0 +1,119 @@
+version: 2
+
+# The synthetic A/B test (experiment checkout_button_test). Own source, own models, own tables: nothing here reads
+# an observational model and no observational model reads these (tests/assert_experiment_isolated_from_observational.sql).
+# All tests are errors: the experiment data has no planted invalid rows.
+
+models:
+  - name: stg_experiment_assignments
+    description: >
+      Grain: one row per experiment x user (exactly as many rows as experiment_assignments). Which variant the
+      user's coin flip gave them, and when. Only casts and light cleanup.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [experiment_id, user_id]
+    columns:
+      - name: experiment_id
+        description: "Experiment id, e.g. checkout_button_test."
+        data_tests: [not_null]
+      - name: user_id
+        description: "Pseudonymous experiment user id (exp_000001). Never an observational usr_ id."
+        data_tests: [not_null]
+      - name: variant
+        description: "'control' (current checkout button) or 'treatment' (new button)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["control", "treatment"]
+      - name: assigned_at
+        description: "When the user was assigned (UTC)."
+        data_tests: [not_null]
+
+  - name: stg_experiment_events
+    description: >
+      Grain: one row per experiment event (exactly as many rows as experiment_events). All are purchases.
+      Only casts and light cleanup.
+    columns:
+      - name: event_id
+        description: "Unique event id (exp_evt_0000001)."
+        data_tests: [unique, not_null]
+      - name: experiment_id
+        description: "Experiment id."
+        data_tests: [not_null]
+      - name: user_id
+        description: "The assigned user who made the purchase."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_experiment_assignments')
+                field: user_id
+      - name: event_timestamp
+        description: "When the purchase happened (UTC). Always after the user's assignment (singular test)."
+        data_tests: [not_null]
+      - name: event_name
+        description: "Always 'purchase'."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["purchase"]
+
+  - name: int_experiment_users
+    description: >
+      Grain: one row per experiment x assigned user. converted = at least one purchase after the assignment;
+      a user who buys twice is still one conversion. The user is the unit of analysis because the coin flip
+      was per user.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [experiment_id, user_id]
+    columns:
+      - name: purchases
+        description: "Purchases after the assignment."
+      - name: converted
+        description: "True when purchases > 0."
+        data_tests: [not_null]
+
+  - name: mart_experiment_results
+    description: >
+      Grain: one row per experiment. Users, conversions and conversion rate per arm; absolute lift
+      (treatment - control, in rate units), relative lift (absolute lift / control rate) and a 95% confidence
+      interval for the absolute lift (two-proportion normal approximation, unpooled standard error, written out
+      in the SQL). Plus the sample-ratio check (control_share, sample_ratio_z, sample_ratio_ok), which also
+      appears in quality_summary. Rates are unrounded; the API rounds. Read by GET /api/v1/experiments/{id}.
+    columns:
+      - name: experiment_id
+        description: "Experiment id."
+        data_tests: [unique, not_null]
+      - name: control_users
+        description: "Users assigned to control."
+      - name: control_conversions
+        description: "Control users with at least one purchase after assignment."
+      - name: control_conversion_rate
+        description: "control_conversions / control_users."
+      - name: treatment_users
+        description: "Users assigned to treatment."
+      - name: treatment_conversions
+        description: "Treatment users with at least one purchase after assignment."
+      - name: treatment_conversion_rate
+        description: "treatment_conversions / treatment_users."
+      - name: absolute_lift
+        description: "treatment_conversion_rate - control_conversion_rate (0.02 = 2 percentage points)."
+      - name: relative_lift
+        description: "absolute_lift / control_conversion_rate (0.2 = 20% better than control)."
+      - name: standard_error
+        description: "sqrt(p_c(1-p_c)/n_c + p_t(1-p_t)/n_t): how much the difference would wobble between reruns."
+      - name: confidence_level
+        description: "0.95."
+      - name: ci_lower
+        description: "absolute_lift - 1.959964 * standard_error."
+      - name: ci_upper
+        description: "absolute_lift + 1.959964 * standard_error."
+      - name: control_share
+        description: "control_users / all users. About 0.5 when the assignment works."
+      - name: sample_ratio_z
+        description: "(control_users - n/2) / sqrt(n/4): how far the split is from 50/50, in standard errors."
+      - name: sample_ratio_ok
+        description: "abs(sample_ratio_z) <= 3.29 (p >= 0.001). False = sample-ratio mismatch: don't trust the results."
