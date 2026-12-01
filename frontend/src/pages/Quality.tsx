@@ -10,7 +10,7 @@ export function Quality() {
   return (
     <>
       <h1>Data Quality &amp; Source</h1>
-      <p className="note">These checks always cover the whole warehouse: the filters above don't apply to this page.</p>
+      <p className="note">These checks always cover the whole warehouse, every row the generator wrote.</p>
 
       <Panel title="Source" query={meta}>
         {(m) => (

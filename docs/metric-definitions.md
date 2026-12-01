@@ -4,7 +4,7 @@
 
 Every number CommercePulse shows is defined here: what it means in plain English, which table and
 grain it comes from, example SQL and the edge cases. The list follows
-[project-brief.md](project-brief.md) section 6. The API (later phase) returns this `metric_version`
+[project-brief.md](project-brief.md) section 6. The API returns this `metric_version`
 with every response.
 
 Versioning: **major** (2.0.0) when a definition changes existing numbers, **minor** (1.1.0) when a

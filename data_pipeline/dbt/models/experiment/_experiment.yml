@@ -117,3 +117,39 @@ models:
         description: "(control_users - n/2) / sqrt(n/4): how far the split is from 50/50, in standard errors."
       - name: sample_ratio_ok
         description: "abs(sample_ratio_z) <= 3.29 (p >= 0.001). False = sample-ratio mismatch: don't trust the results."
+
+unit_tests:
+  # The sample-ratio check must catch a broken assignment. 1000 users split 600/400:
+  # z = (600 - 500) / sqrt(1000 / 4) = 6.32 > 3.29, so sample_ratio_ok must be false.
+  # (With only 100 users, 60/40 gives z = 2.0: that can happen by chance, so it would rightly pass.)
+  - name: experiment_lopsided_60_40_split_fails_sample_ratio
+    description: "600 control vs 400 treatment users is far from 50/50 for a fair coin: the sample-ratio check fails."
+    model: mart_experiment_results
+    given:
+      - input: ref('int_experiment_users')
+        format: sql
+        rows: |
+          select 'srm_test' as experiment_id, 'exp_' || i as user_id,
+                 case when i < 600 then 'control' else 'treatment' end as variant,
+                 timestamptz '2026-10-01 00:00:00+00' as assigned_at,
+                 (i % 10 = 0)::int as purchases, i % 10 = 0 as converted
+          from range(1000) as t(i)
+    expect:
+      rows:
+        - {experiment_id: srm_test, control_users: 600, treatment_users: 400, control_share: 0.6, sample_ratio_ok: false}
+
+  - name: experiment_near_even_split_passes_sample_ratio
+    description: "505 vs 495 is a normal coin-flip result (z = 0.32): the sample-ratio check passes."
+    model: mart_experiment_results
+    given:
+      - input: ref('int_experiment_users')
+        format: sql
+        rows: |
+          select 'srm_test' as experiment_id, 'exp_' || i as user_id,
+                 case when i < 505 then 'control' else 'treatment' end as variant,
+                 timestamptz '2026-10-01 00:00:00+00' as assigned_at,
+                 (i % 10 = 0)::int as purchases, i % 10 = 0 as converted
+          from range(1000) as t(i)
+    expect:
+      rows:
+        - {experiment_id: srm_test, control_users: 505, treatment_users: 495, control_share: 0.505, sample_ratio_ok: true}
