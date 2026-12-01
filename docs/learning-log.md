@@ -654,3 +654,181 @@ My explanation:
    dashboard that must change?
 4. Why does an incomplete cohort cell say "not observable yet" instead of showing "0.00%", and how does the
    test catch it if someone breaks that?
+
+## Phase 6: Experiment, Docker, one-command refresh
+
+### Randomization: why an experiment allows "because"
+
+On the other pages we only **watch** what shoppers do (observational data). If email visitors buy more often, we
+can't say "email *makes* people buy": maybe loyal customers both read emails and buy a lot. Something else could
+explain the difference.
+
+In an **experiment** we decide who gets what, by a **coin flip** per user: heads → `treatment` (new checkout button),
+tails → `control` (old button). The coin knows nothing about the users, so loyal and new, mobile and desktop users end
+up spread evenly over both groups. The groups are alike in everything except the button. If treatment then converts
+more, the button is the only explanation left, apart from luck (and the interval below measures luck). That is
+why CommercePulse only makes cause-and-effect claims on the Experiment page.
+
+```python
+is_treatment = rng.random(n_users) < 0.5   # generate_experiment.py: one fair coin flip per user
+```
+
+Our data is synthetic: the generator *plants* a true effect (10% conversion in control, 12% in treatment), so we can
+check that the analysis finds it.
+
+My explanation:
+
+### Conversion per arm
+
+An **arm** is one group (control or treatment). Per arm we count:
+
+- **users** (`n`): users the coin put in that arm,
+- **conversions** (`x`): of those, users with at least one purchase *after* being assigned. Someone who buys twice
+  counts once, because the coin flip was per user, so the user is what we count,
+- **conversion rate**: `p = x / n`.
+
+Default seed: control 969 / 9,965 = **9.72%**, treatment 1,220 / 10,035 = **12.16%**.
+
+My explanation:
+
+### Absolute vs relative lift
+
+- **Absolute lift** = `p_treatment − p_control` = 12.16% − 9.72% = **+2.43 percentage points (pp)**.
+  "Percentage points" because it is a difference of two percentages.
+- **Relative lift** = absolute lift ÷ `p_control` = 2.43 ÷ 9.72 = **+25%**: treatment converts a quarter better than control.
+
+Both describe the same result. Relative lift sounds bigger, so always report the absolute one too. A +25% lift on a
+0.1% rate is tiny in real orders.
+
+My explanation:
+
+### Standard error
+
+If we reran the experiment with 20,000 *new* users, we would get a slightly different lift, just by luck of who
+happened to land in which group. The **standard error (SE)** is how much the lift typically wobbles between such reruns:
+
+```
+SE = sqrt( p_c × (1 − p_c) / n_c  +  p_t × (1 − p_t) / n_t )
+   = sqrt( 0.0972 × 0.9028 / 9965  +  0.1216 × 0.8784 / 10035 )  ≈ 0.0044  (0.44 pp)
+```
+
+More users → smaller SE (n is under the line), so big experiments measure more precisely. It is written out in
+`mart_experiment_results.sql`, and `test_experiment.py` recomputes it in plain Python from the raw files.
+
+My explanation:
+
+### What a 95% confidence interval does and does not mean
+
+**Interval** = lift ± 1.96 × SE = 2.43 ± 1.96 × 0.44 → **+1.57 pp to +3.30 pp**. (1.96: 95% of a normal "bell curve"
+lies within 1.96 standard errors of its middle. This is the "normal approximation", and it works well when each arm
+has many conversions and non-conversions.)
+
+What it **does** mean:
+
+- It is the range of true lifts that fit our data. Here everything from about +1.6 to +3.3 pp fits.
+- The *method* is right 95% of the time: if we reran the experiment 100 times and built an interval each time,
+  about 95 of those intervals would contain the true lift (here the true lift is +2 pp, and it is inside).
+- The whole interval is above 0, so "no effect" doesn't fit the data: the button very likely helps. (That is the same
+  yes/no answer a p-value below 0.05 would give, which is why we don't report a p-value separately.)
+
+What it does **not** mean:
+
+- **Not** "there is a 95% chance the true lift is between 1.57 and 3.30". The true lift is one fixed number. This
+  particular interval either contains it or doesn't; the 95% is about how often the *method* succeeds.
+- **Not** that every value inside is equally likely, or that values just outside are impossible.
+- **Not** proof that the effect holds for other products, other months or other customers.
+- **Not** protection against mistakes in the setup: peeking every day and stopping when it looks good, or a broken
+  coin flip, makes the 95% a lie. That's what the next check is for.
+
+My explanation:
+
+### Sample-ratio check
+
+With a fair coin, the two arms should be about 50/50. Not exactly (flip a coin 20,000 times and you won't get
+10,000 heads), but close. We measure how far off we are in standard errors:
+
+```
+z = (control_users − n/2) / sqrt(n/4) = (9965 − 10000) / sqrt(5000) ≈ −0.49
+```
+
+Anything within ±3.29 is normal luck (a bigger gap happens by chance less than 1 time in 1000). A bigger gap is a
+**sample-ratio mismatch**: usually a bug, for example treatment users getting lost from the logs. Then the arms are no
+longer alike and the results can't be trusted. It is the `experiment_sample_ratio` row in `quality_summary`
+(structural, so a mismatch fails `dbt build`). Our split: 49.83% / 50.17%, OK.
+
+My explanation:
+
+### Keeping the two datasets apart
+
+The experiment has its own generator, seed, folder (`data/raw/experiment/`), dbt source and models, and user ids
+(`exp_000001` instead of `usr_000001`). Tests prove nothing leaks: a dbt test looks for any user id on both sides,
+`reconcile.py` checks that 0 experiment users are in the observational raw file and facts and that the observational
+marts still equal the observational raw data, and a pytest scans *every* table with a `user_id` column.
+
+My explanation:
+
+### Docker: images, containers, Dockerfiles
+
+- An **image** is a frozen, ready-to-run box: an operating system (a slim Linux), Python or nginx, our code and
+  its packages. Like a `.zip` of a computer that's set up exactly right.
+- A **container** is an image that is running, like a program started from that zip. You can start many containers
+  from one image, and throwing a container away doesn't change the image.
+- A **Dockerfile** is the recipe for an image, one step per line:
+
+```dockerfile
+FROM python:3.12.16-slim-trixie        # start from this pinned image (pinned: the same image next year)
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-install-project   # install the exact locked packages
+COPY data_pipeline data_pipeline
+COPY backend backend
+CMD ["uvicorn", "app.main:app", ...]   # what runs when a container starts
+```
+
+Docker caches each step: packages are only reinstalled when `pyproject.toml` or `uv.lock` change, not on every code
+edit. `frontend/Dockerfile` has two **stages**: a Node image builds the dashboard into plain files, then only those
+files are copied into a small nginx image (Node isn't in the final image at all).
+
+My explanation:
+
+### Compose services and volumes
+
+`compose.yaml` describes several containers that work together, and `docker compose up` starts them all:
+
+- `pipeline` runs once (`poe pipeline`: generate → dbt build → reconcile) and exits,
+- `api` waits until the pipeline exited **successfully** (`condition: service_completed_successfully`), so it never
+  serves a half-built warehouse. Its health check calls `/health/ready`,
+- `web` waits until the API is healthy.
+
+A container's own files vanish when it is removed, so the data lives in a **named volume** (`warehouse`): a storage
+box Docker manages, which containers plug in at `/app/data`. The pipeline writes into it, and the API mounts it
+**read-only** (`:ro`), so even a bug can't change the data. It is a named volume, not a Windows folder (bind mount),
+because files shared between Windows and Docker's Linux are slow and can hit file locks. `docker compose down -v`
+deletes the volume for a fresh start.
+
+My explanation:
+
+### Reverse proxy
+
+The browser only talks to **one** address, http://localhost:8080 (nginx in the `web` container). nginx hands out the
+dashboard files, and every request starting with `/api/` it **forwards** to the `api` container and passes the answer
+back. That middleman is a **reverse proxy**. Inside compose's network, `api` is simply the service's name:
+
+```nginx
+location /api/ { proxy_pass http://api:8000; }
+```
+
+Because the page and the API now come from the same address, the browser's CORS rule (pages may only call other
+addresses that allow it) never applies. The Docker build sets `VITE_API_BASE_URL=/`, meaning "same address as the page".
+
+My explanation:
+
+### Check yourself
+
+1. Email visitors convert better than search visitors on the Channels page, and treatment converts better than
+   control on the Experiment page. Which of these two lets you say "X *causes* more purchases", and why?
+2. A colleague says: "The 95% interval is +1.57 to +3.30 pp, so there's a 95% chance the true lift is in there."
+   What is wrong with that sentence, and how would you say it correctly?
+3. An experiment ends with 10,600 users in control and 9,400 in treatment. Compute the sample-ratio z (n = 20,000).
+   Should you trust its lift? Where in CommercePulse would this show up?
+4. You change a line in `backend/app/routes.py` and run `docker compose up`, but the API still behaves the old way.
+   What did you forget, and why does the `pipeline` service still produce fresh data every time?
